@@ -30,7 +30,7 @@ func Load() (Config, error) {
 	_ = godotenv.Load("../.env", ".env")
 
 	cfg := Config{
-		BindAddress:        env("APP_BIND_ADDR", "127.0.0.1:8080"),
+		BindAddress:        env("PORT", env("APP_BIND_ADDR", "127.0.0.1:8080")),
 		User:               env("APP_USER", "JOS"),
 		Password:           env("APP_PASSWORD", "Riu79$$"),
 		CookieSecure:       strings.EqualFold(env("COOKIE_SECURE", "false"), "true"),
