@@ -11,4 +11,8 @@ coverage/
 *.log
 backend/static/*
 !backend/static/.gitkeep
+cookies.txt
+headers.txt
+login_payload.json
+*.pem
 
