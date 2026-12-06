@@ -32,7 +32,7 @@ func Load() (Config, error) {
 	cfg := Config{
 		BindAddress:        env("APP_BIND_ADDR", "127.0.0.1:8080"),
 		User:               env("APP_USER", "JOS"),
-		Password:           env("APP_PASSWORD", "BOGA"),
+		Password:           env("APP_PASSWORD", "Riu79$$"),
 		CookieSecure:       strings.EqualFold(env("COOKIE_SECURE", "false"), "true"),
 		DatabasePath:       env("DATABASE_PATH", "../data/market.db"),
 		CoinGeckoAPIKey:    strings.TrimSpace(os.Getenv("COINGECKO_API_KEY")),
