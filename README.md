@@ -57,6 +57,23 @@ Go en el backend y SQLite para eventos y series locales.
 
 > ⚠️ Estas credenciales son solo para desarrollo local. No las uses en producción.
 
+## Despliegue en Render
+
+El servicio se construye con el `Dockerfile` de la raíz del repositorio. En
+Render seleccioná la rama `riu`, la región Virginia y dejá vacío **Root
+Directory**; **Dockerfile Path** debe ser `./Dockerfile`. También podés crear
+un Blueprint desde `render.yaml`.
+
+Configurá `APP_PASSWORD` como secreto nuevo y único (mínimo 16 caracteres).
+`COINGECKO_API_KEY` es opcional; sin ella se usa el respaldo de Binance. No
+definas `PORT`: Render lo proporciona y el backend lo escucha automáticamente.
+El endpoint de salud es `/healthz`.
+
+El plan Free sirve para probar, pero el servicio se suspende tras 15 minutos
+sin tráfico y su sistema de archivos es efímero; el historial SQLite puede
+perderse al suspender, reiniciar o volver a desplegar. Para conservarlo, usá
+un plan pago con disco persistente montado en `/app/data`.
+
 ## Registro
 
 SQLite conserva eventos de autenticación, sincronización, cotizaciones y pares FX.

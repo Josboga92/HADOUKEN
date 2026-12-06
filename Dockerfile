@@ -3,7 +3,7 @@
 # ==========================================
 
 # Stage 1: Build Frontend (Angular)
-FROM node:20-alpine AS frontend
+FROM node:22-bookworm-slim AS frontend
 WORKDIR /app/frontend
 
 # Instalar dependencias
@@ -38,7 +38,7 @@ WORKDIR /app
 RUN apk --no-cache add ca-certificates
 
 # Copiar archivos estáticos del frontend compilado
-COPY --from=frontend /app/frontend/dist/frontend/browser ./backend/static/
+COPY --from=frontend /app/frontend/dist/frontend/browser ./static/
 
 # Copiar binario del backend
 COPY --from=backend /app/backend/servidor ./servidor
@@ -49,9 +49,9 @@ COPY --from=backend /app/backend/go.mod ./backend/go.mod
 # Exponer puerto (Render inyecta PORT dinámicamente)
 EXPOSE 10000
 
-# Variable de entorno por defecto
+# Puerto por defecto (Render inyecta PORT en runtime)
 ENV PORT=10000
-ENV APP_BIND_ADDR=0.0.0.0:${PORT}
+# APP_BIND_ADDR se resuelve desde variables de entorno en el servidor Go
 
 # Ejecutar el servidor
 CMD ["./servidor"]

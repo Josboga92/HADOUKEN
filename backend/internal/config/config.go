@@ -29,14 +29,27 @@ type Config struct {
 func Load() (Config, error) {
 	_ = godotenv.Load("../.env", ".env")
 
+	bindAddress := env("APP_BIND_ADDR", "127.0.0.1:8080")
+	if port := env("PORT", ""); port != "" {
+		if _, _, err := net.SplitHostPort(port); err == nil {
+			bindAddress = port
+		} else {
+			portNumber, err := strconv.Atoi(port)
+			if err != nil || portNumber < 1 || portNumber > 65535 {
+				return Config{}, fmt.Errorf("PORT debe ser un puerto válido")
+			}
+			bindAddress = net.JoinHostPort("", strconv.Itoa(portNumber))
+		}
+	}
+
 	cfg := Config{
-		BindAddress:        env("PORT", env("APP_BIND_ADDR", "127.0.0.1:8080")),
+		BindAddress:        bindAddress,
 		User:               env("APP_USER", "JOS"),
 		Password:           env("APP_PASSWORD", "Riu79$$"),
 		CookieSecure:       strings.EqualFold(env("COOKIE_SECURE", "false"), "true"),
 		DatabasePath:       env("DATABASE_PATH", "../data/market.db"),
 		CoinGeckoAPIKey:    strings.TrimSpace(os.Getenv("COINGECKO_API_KEY")),
-		CoinGeckoAPIBase:   strings.TrimRight(env("COINGECKO_API_BASE", "https://api.coingecko.com/api/v3"), "/"),
+		CoinGeckoAPIBase:   strings.TrimRight(env("COINGECKO_API_BASE", "https://pro-api.coingecko.com/api/v3"), "/"),
 		FrankfurterAPIBase: strings.TrimRight(env("FRANKFURTER_API_BASE", "https://api.frankfurter.app"), "/"),
 	}
 	if cfg.Password == "" {

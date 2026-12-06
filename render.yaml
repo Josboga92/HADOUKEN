@@ -5,34 +5,34 @@
 services:
   - type: web
     name: agente-hadoken
-    env: docker
+    runtime: docker
     repo: https://github.com/Josboga92/HADOUKEN
     branch: riu
     rootDir: .
     dockerfilePath: ./Dockerfile
     plan: free
-    region: ohio  # Región más cercana para bajo latency
+    region: virginia
     envVars:
-      - key: PORT
-        value: 10000
       - key: APP_USER
         value: JOS
       - key: APP_PASSWORD
-        value: Riu79$$
+        sync: false
       - key: COOKIE_SECURE
-        value: "false"
+        value: "true"
+      - key: PUBLIC_ACCESS
+        value: "true"
       - key: DATABASE_PATH
         value: ./data/market.db
       - key: COINGECKO_API_KEY
-        value: "6b9f4bfc93bf19a30ed2dc40bba94d5a"
+        sync: false
+      - key: COINGECKO_API_BASE
+        value: https://pro-api.coingecko.com/api/v3
       - key: COINGECKO_MAX_PAGES
-        value: "0"
+        value: "1"
       - key: MARKET_REFRESH_SECONDS
         value: "60"
       - key: HISTORY_RETENTION_DAYS
         value: "14"
-      - key: APP_BIND_ADDR
-        value: "0.0.0.0:10000"
     # Health check para que Render sepa que el servicio está listo
     healthCheckPath: /healthz
     # Reiniciar automáticamente si falla
