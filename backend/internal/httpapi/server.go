@@ -1,0 +1,236 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"agente-hadoken/backend/internal/market"
+	"agente-hadoken/backend/internal/security"
+	"agente-hadoken/backend/internal/storage"
+)
+
+type API struct {
+	store  *storage.Store
+	auth   *security.Auth
+	syncer *market.Syncer
+}
+
+func New(store *storage.Store, auth *security.Auth, syncer *market.Syncer) http.Handler {
+	api := &API{store: store, auth: auth, syncer: syncer}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", api.health)
+	mux.HandleFunc("POST /api/v1/login", api.login)
+	mux.HandleFunc("GET /api/v1/session", api.session)
+	mux.HandleFunc("POST /api/v1/logout", api.logout)
+	mux.Handle("GET /api/v1/dashboard", api.requireAuth(http.HandlerFunc(api.dashboard)))
+	mux.Handle("GET /api/v1/assets", api.requireAuth(http.HandlerFunc(api.assets)))
+	mux.Handle("GET /api/v1/assets/{id}/history", api.requireAuth(http.HandlerFunc(api.history)))
+	mux.Handle("GET /api/v1/events", api.requireAuth(http.HandlerFunc(api.events)))
+	mux.Handle("/", api.static())
+	return securityHeaders(mux)
+}
+
+func (a *API) health(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (a *API) login(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		User     string `json:"username"`
+		Password string `json:"password"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "Solicitud inválida")
+		return
+	}
+	err := a.auth.Login(w, r, body.User, body.Password)
+	if err != nil {
+		ctx, cancel := contextWithTimeout(r)
+		defer cancel()
+		level, eventType := "warning", "login_failed"
+		status := http.StatusUnauthorized
+		message := "Intento de inicio de sesión rechazado"
+		if errors.Is(err, security.ErrRateLimited) {
+			status = http.StatusTooManyRequests
+			eventType = "login_rate_limited"
+			message = "Se superó el límite de intentos de inicio de sesión"
+		}
+		_ = a.store.Log(ctx, level, eventType, message)
+		writeError(w, status, message)
+		return
+	}
+	ctx, cancel := contextWithTimeout(r)
+	defer cancel()
+	_ = a.store.Log(ctx, "info", "login_success", "Inicio de sesión correcto")
+	writeJSON(w, http.StatusOK, map[string]string{"username": body.User})
+}
+
+func (a *API) session(w http.ResponseWriter, r *http.Request) {
+	user, ok := a.auth.User(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "No hay una sesión activa")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"username": user})
+}
+
+func (a *API) logout(w http.ResponseWriter, r *http.Request) {
+	a.auth.Logout(w, r)
+	ctx, cancel := contextWithTimeout(r)
+	defer cancel()
+	_ = a.store.Log(ctx, "info", "logout", "Cierre de sesión")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := contextWithTimeout(r)
+	defer cancel()
+	summary, err := a.store.Summary(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "No se pudo leer el resumen")
+		return
+	}
+	rates, err := a.store.FX(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "No se pudieron leer los tipos de cambio")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"summary": summary,
+		"fx":      rates,
+		"sync":    a.syncer.Status(),
+	})
+}
+
+func (a *API) assets(w http.ResponseWriter, r *http.Request) {
+	page := queryInt(r, "page", 1, 1, 1000000)
+	pageSize := queryInt(r, "page_size", 50, 1, 100)
+	search := strings.TrimSpace(r.URL.Query().Get("search"))
+	if len(search) > 80 {
+		writeError(w, http.StatusBadRequest, "Búsqueda demasiado larga")
+		return
+	}
+	ctx, cancel := contextWithTimeout(r)
+	defer cancel()
+	assets, total, err := a.store.Assets(ctx, search, page, pageSize)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "No se pudieron leer los activos")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": assets, "total": total, "page": page, "page_size": pageSize,
+	})
+}
+
+func (a *API) history(w http.ResponseWriter, r *http.Request) {
+	hours := queryInt(r, "hours", 24, 1, 24*14)
+	ctx, cancel := contextWithTimeout(r)
+	defer cancel()
+	points, err := a.store.History(ctx, r.PathValue("id"), time.Now().Add(-time.Duration(hours)*time.Hour))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "No se pudo leer el historial")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": points, "hours": hours})
+}
+
+func (a *API) events(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := contextWithTimeout(r)
+	defer cancel()
+	events, err := a.store.Events(ctx, queryInt(r, "limit", 50, 1, 200))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "No se pudo leer el registro")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": events})
+}
+
+func (a *API) requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := a.auth.User(r); !ok {
+			writeError(w, http.StatusUnauthorized, "La sesión expiró")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *API) static() http.Handler {
+	sub := os.DirFS("static")
+	fileServer := http.FileServer(http.FS(sub))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/")
+		if path == "" {
+			path = "index.html"
+		}
+		if _, err := fs.Stat(sub, path); err != nil {
+			if _, indexErr := fs.Stat(sub, "index.html"); indexErr == nil {
+				r.URL.Path = "/"
+			} else {
+				http.Error(w, "Frontend no compilado; ejecuta el build de Angular.", http.StatusServiceUnavailable)
+				return
+			}
+		}
+		fileServer.ServeHTTP(w, r)
+	})
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, target any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		return err
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		return errors.New("se esperaba un único objeto JSON")
+	}
+	return nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func queryInt(r *http.Request, key string, fallback, min, max int) int {
+	value := r.URL.Query().Get(key)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(value)
+	if err != nil || parsed < min {
+		return fallback
+	}
+	if parsed > max {
+		return max
+	}
+	return parsed
+}
+
+func contextWithTimeout(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(r.Context(), 10*time.Second)
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' https://assets.coingecko.com https://coin-images.coingecko.com data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' https://fonts.gstatic.com; connect-src 'self'")
+		next.ServeHTTP(w, r)
+	})
+}

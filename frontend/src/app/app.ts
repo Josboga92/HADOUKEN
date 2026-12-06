@@ -1,0 +1,261 @@
+import { CommonModule } from '@angular/common';
+import { Component, OnDestroy, OnInit } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { forkJoin, Subscription } from 'rxjs';
+import { MarketService } from './market.service';
+import {
+  Asset,
+  Dashboard,
+  EventItem,
+  FXRate,
+  HistoryPoint,
+  PaginatedAssets,
+} from './models';
+
+@Component({
+  imports: [CommonModule, FormsModule],
+  selector: 'app-root',
+  styleUrl: './app.scss',
+  templateUrl: './app.html',
+})
+export class App implements OnInit, OnDestroy {
+  authenticated = false;
+  loading = true;
+  refreshing = false;
+  loginError = '';
+  dashboardError = '';
+  username = '';
+  password = '';
+  search = '';
+  page = 1;
+  readonly pageSize = 50;
+  totalAssets = 0;
+  assets: Asset[] = [];
+  fxRates: FXRate[] = [];
+  events: EventItem[] = [];
+  dashboard: Dashboard | null = null;
+  selectedAsset: Asset | null = null;
+  history: HistoryPoint[] = [];
+  private pollHandle: number | undefined;
+  private searchHandle: number | undefined;
+  private activeRequest?: Subscription;
+
+  constructor(private readonly market: MarketService) {}
+
+  ngOnInit(): void {
+    this.market.session().subscribe({
+      next: () => this.openDashboard(),
+      error: () => {
+        this.loading = false;
+        this.authenticated = false;
+      },
+    });
+  }
+
+  ngOnDestroy(): void {
+    if (this.pollHandle !== undefined) {
+      window.clearInterval(this.pollHandle);
+    }
+    if (this.searchHandle !== undefined) {
+      window.clearTimeout(this.searchHandle);
+    }
+    this.activeRequest?.unsubscribe();
+  }
+
+  login(): void {
+    this.loginError = '';
+    this.loading = true;
+    this.market.login(this.username.trim(), this.password).subscribe({
+      next: () => {
+        this.password = '';
+        this.openDashboard();
+      },
+      error: (error: { status?: number; error?: { error?: string } }) => {
+        this.loading = false;
+        this.loginError =
+          error.status === 429
+            ? 'Demasiados intentos. Esperá un minuto y probá de nuevo.'
+            : 'Usuario o contraseña incorrectos.';
+      },
+    });
+  }
+
+  logout(): void {
+    this.market.logout().subscribe({
+      next: () => this.closeDashboard(),
+      error: () => this.closeDashboard(),
+    });
+  }
+
+  openDashboard(): void {
+    this.authenticated = true;
+    this.loading = false;
+    this.refresh();
+    if (this.pollHandle === undefined) {
+      this.pollHandle = window.setInterval(() => this.refresh(), 60_000);
+    }
+  }
+
+  closeDashboard(): void {
+    this.authenticated = false;
+    this.dashboard = null;
+    this.assets = [];
+    this.events = [];
+    this.fxRates = [];
+    this.selectedAsset = null;
+    this.history = [];
+    if (this.pollHandle !== undefined) {
+      window.clearInterval(this.pollHandle);
+      this.pollHandle = undefined;
+    }
+  }
+
+  refresh(): void {
+    if (this.refreshing) {
+      return;
+    }
+    this.refreshing = true;
+    this.dashboardError = '';
+    this.activeRequest = forkJoin({
+      dashboard: this.market.dashboard(),
+      assets: this.market.assets(this.page, this.pageSize, this.search),
+      events: this.market.events(),
+    }).subscribe({
+      next: ({ dashboard, assets, events }) => {
+        this.dashboard = dashboard;
+        this.fxRates = dashboard.fx;
+        this.assets = assets.items;
+        this.totalAssets = assets.total;
+        this.events = events.items;
+        if (!this.selectedAsset && this.assets.length > 0) {
+          this.selectAsset(this.assets[0]);
+        } else if (this.selectedAsset) {
+          this.selectedAsset =
+            this.assets.find((asset) => asset.id === this.selectedAsset?.id) ??
+            this.selectedAsset;
+        }
+        this.refreshing = false;
+        this.loading = false;
+      },
+      error: (error: { status?: number }) => {
+        this.refreshing = false;
+        this.loading = false;
+        if (error.status === 401) {
+          this.closeDashboard();
+          return;
+        }
+        this.dashboardError = 'No se pudo actualizar el panel. Revisá el backend.';
+      },
+    });
+  }
+
+  onSearch(value: string): void {
+    this.search = value;
+    this.page = 1;
+    if (this.searchHandle !== undefined) {
+      window.clearTimeout(this.searchHandle);
+    }
+    this.searchHandle = window.setTimeout(() => this.refresh(), 300);
+  }
+
+  changePage(delta: number): void {
+    const lastPage = Math.max(1, Math.ceil(this.totalAssets / this.pageSize));
+    this.page = Math.min(lastPage, Math.max(1, this.page + delta));
+    this.refresh();
+  }
+
+  selectAsset(asset: Asset): void {
+    this.selectedAsset = asset;
+    this.history = [];
+    this.market.history(asset.id, 24).subscribe({
+      next: (result) => (this.history = result.items),
+      error: () => (this.history = []),
+    });
+  }
+
+  get chartValues(): number[] {
+    if (this.history.length > 1) {
+      return this.history.map((point) => point.price);
+    }
+    return this.selectedAsset?.sparkline_7d ?? [];
+  }
+
+  get chartSource(): string {
+    return this.history.length > 1
+      ? 'Historial local · 24 horas'
+      : 'Tendencia del proveedor · 7 días';
+  }
+
+  chartPath(values: number[]): string {
+    if (values.length < 2) {
+      return '';
+    }
+    const finite = values.filter((value) => Number.isFinite(value));
+    if (finite.length < 2) {
+      return '';
+    }
+    const min = Math.min(...finite);
+    const max = Math.max(...finite);
+    const range = max - min || Math.abs(max) * 0.000001 || 1;
+    return finite
+      .map((value, index) => {
+        const x = (index / (finite.length - 1)) * 1000;
+        const y = 210 - ((value - min) / range) * 170;
+        return `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`;
+      })
+      .join(' ');
+  }
+
+  get chartUp(): boolean {
+    const values = this.chartValues;
+    return values.length > 1 && values[values.length - 1] >= values[0];
+  }
+
+  get lastPage(): number {
+    return Math.max(1, Math.ceil(this.totalAssets / this.pageSize));
+  }
+
+  formatPrice(value: number): string {
+    return new Intl.NumberFormat('en-US', {
+      style: 'currency',
+      currency: 'USD',
+      maximumFractionDigits: value < 1 ? 6 : 2,
+    }).format(value);
+  }
+
+  formatCompact(value: number): string {
+    return new Intl.NumberFormat('en-US', {
+      notation: 'compact',
+      maximumFractionDigits: 2,
+      style: 'currency',
+      currency: 'USD',
+    }).format(value);
+  }
+
+  formatPercent(value: number): string {
+    return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
+  }
+
+  formatTime(value?: string): string {
+    if (!value) {
+      return 'Esperando datos';
+    }
+    return new Intl.DateTimeFormat('es-AR', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    }).format(new Date(value));
+  }
+
+  trackAsset(_: number, asset: Asset): string {
+    return asset.id;
+  }
+
+  trackFX(_: number, rate: FXRate): string {
+    return rate.currency;
+  }
+
+  trackEvent(_: number, event: EventItem): number {
+    return event.id;
+  }
+}
