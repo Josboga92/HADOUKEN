@@ -24,7 +24,7 @@ services:
       - key: DATABASE_PATH
         value: ./data/market.db
       - key: COINGECKO_API_KEY
-        value: ""
+        value: "6b9f4bfc93bf19a30ed2dc40bba94d5a"
       - key: COINGECKO_MAX_PAGES
         value: "0"
       - key: MARKET_REFRESH_SECONDS
