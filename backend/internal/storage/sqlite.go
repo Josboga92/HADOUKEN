@@ -1,0 +1,326 @@
+package storage
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+type Store struct {
+	db *sql.DB
+}
+
+type Asset struct {
+	ID            string    `json:"id"`
+	Symbol        string    `json:"symbol"`
+	Name          string    `json:"name"`
+	Image         string    `json:"image"`
+	Rank          int       `json:"rank"`
+	Price         float64   `json:"price"`
+	MarketCap     float64   `json:"market_cap"`
+	Volume24h     float64   `json:"volume_24h"`
+	High24h       float64   `json:"high_24h"`
+	Low24h        float64   `json:"low_24h"`
+	Change1h      float64   `json:"change_1h"`
+	Change24h     float64   `json:"change_24h"`
+	Change7d      float64   `json:"change_7d"`
+	LastUpdated   time.Time `json:"last_updated"`
+	RecordedAt    time.Time `json:"recorded_at"`
+	SparklineIn7d []float64 `json:"sparkline_7d"`
+}
+
+type FXRate struct {
+	Base      string    `json:"base"`
+	Currency  string    `json:"currency"`
+	Rate      float64   `json:"rate"`
+	RateDate  string    `json:"rate_date"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type Event struct {
+	ID        int64     `json:"id"`
+	Level     string    `json:"level"`
+	Type      string    `json:"type"`
+	Message   string    `json:"message"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type Summary struct {
+	Assets    int       `json:"assets"`
+	MarketCap float64   `json:"market_cap"`
+	Volume24h float64   `json:"volume_24h"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type PricePoint struct {
+	At    time.Time `json:"at"`
+	Price float64   `json:"price"`
+}
+
+func Open(path string) (*Store, error) {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, fmt.Errorf("abrir SQLite: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;`); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("configurar SQLite: %w", err)
+	}
+	schema := `
+CREATE TABLE IF NOT EXISTS assets (
+  id TEXT PRIMARY KEY,
+  symbol TEXT NOT NULL,
+  name TEXT NOT NULL,
+  image TEXT NOT NULL DEFAULT '',
+  rank INTEGER NOT NULL DEFAULT 0,
+  price REAL NOT NULL,
+  market_cap REAL NOT NULL DEFAULT 0,
+  volume_24h REAL NOT NULL DEFAULT 0,
+  high_24h REAL NOT NULL DEFAULT 0,
+  low_24h REAL NOT NULL DEFAULT 0,
+  change_1h REAL NOT NULL DEFAULT 0,
+  change_24h REAL NOT NULL DEFAULT 0,
+  change_7d REAL NOT NULL DEFAULT 0,
+  last_updated TEXT NOT NULL,
+  recorded_at TEXT NOT NULL,
+  sparkline_7d TEXT NOT NULL DEFAULT '[]'
+);
+CREATE TABLE IF NOT EXISTS price_history (
+  asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  recorded_at TEXT NOT NULL,
+  price REAL NOT NULL,
+  PRIMARY KEY (asset_id, recorded_at)
+);
+CREATE INDEX IF NOT EXISTS idx_price_history_recorded ON price_history(recorded_at);
+CREATE INDEX IF NOT EXISTS idx_assets_rank ON assets(rank);
+CREATE INDEX IF NOT EXISTS idx_assets_name ON assets(name);
+CREATE TABLE IF NOT EXISTS fx_rates (
+  base TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  rate REAL NOT NULL,
+  rate_date TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (base, currency, rate_date)
+);
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  level TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  message TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at DESC);
+`
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("crear esquema SQLite: %w", err)
+	}
+	return &Store{db: db}, nil
+}
+
+func (s *Store) Close() error {
+	return s.db.Close()
+}
+
+func (s *Store) Log(ctx context.Context, level, eventType, message string) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO events(level, event_type, message, created_at) VALUES(?, ?, ?, ?)`,
+		level, eventType, message, time.Now().UTC().Format(time.RFC3339Nano))
+	return err
+}
+
+func (s *Store) SaveAssets(ctx context.Context, assets []Asset, recordedAt time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	for _, asset := range assets {
+		sparkline, err := json.Marshal(asset.SparklineIn7d)
+		if err != nil {
+			return fmt.Errorf("serializar sparkline para %s: %w", asset.ID, err)
+		}
+		if asset.LastUpdated.IsZero() {
+			asset.LastUpdated = recordedAt
+		}
+		_, err = tx.ExecContext(ctx, `
+INSERT INTO assets (
+ id, symbol, name, image, rank, price, market_cap, volume_24h, high_24h,
+ low_24h, change_1h, change_24h, change_7d, last_updated, recorded_at, sparkline_7d
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(id) DO UPDATE SET
+ symbol=excluded.symbol, name=excluded.name, image=excluded.image,
+ rank=excluded.rank, price=excluded.price, market_cap=excluded.market_cap,
+ volume_24h=excluded.volume_24h, high_24h=excluded.high_24h, low_24h=excluded.low_24h,
+ change_1h=excluded.change_1h, change_24h=excluded.change_24h,
+ change_7d=excluded.change_7d, last_updated=excluded.last_updated,
+ recorded_at=excluded.recorded_at, sparkline_7d=excluded.sparkline_7d`,
+			asset.ID, asset.Symbol, asset.Name, asset.Image, asset.Rank, asset.Price,
+			asset.MarketCap, asset.Volume24h, asset.High24h, asset.Low24h,
+			asset.Change1h, asset.Change24h, asset.Change7d,
+			asset.LastUpdated.UTC().Format(time.RFC3339Nano),
+			recordedAt.UTC().Format(time.RFC3339Nano), string(sparkline))
+		if err != nil {
+			return fmt.Errorf("guardar activo %s: %w", asset.ID, err)
+		}
+		_, err = tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO price_history(asset_id, recorded_at, price) VALUES(?, ?, ?)`,
+			asset.ID, recordedAt.UTC().Format(time.RFC3339Nano), asset.Price)
+		if err != nil {
+			return fmt.Errorf("guardar historial de %s: %w", asset.ID, err)
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) SaveFX(ctx context.Context, rates []FXRate) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, rate := range rates {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO fx_rates(base, currency, rate, rate_date, updated_at) VALUES(?, ?, ?, ?, ?)
+ON CONFLICT(base, currency, rate_date) DO UPDATE SET rate=excluded.rate, updated_at=excluded.updated_at`,
+			rate.Base, rate.Currency, rate.Rate, rate.RateDate, rate.UpdatedAt.UTC().Format(time.RFC3339Nano)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) Assets(ctx context.Context, search string, page, pageSize int) ([]Asset, int, error) {
+	searchPattern := "%" + search + "%"
+	var total int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM assets WHERE ? = '' OR name LIKE ? OR symbol LIKE ?`,
+		search, searchPattern, searchPattern).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, symbol, name, image, rank, price, market_cap, volume_24h, high_24h,
+ low_24h, change_1h, change_24h, change_7d, last_updated, recorded_at, sparkline_7d
+FROM assets
+WHERE ? = '' OR name LIKE ? OR symbol LIKE ?
+ORDER BY CASE WHEN rank = 0 THEN 1 ELSE 0 END, rank, market_cap DESC
+LIMIT ? OFFSET ?`, search, searchPattern, searchPattern, pageSize, (page-1)*pageSize)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	assets := make([]Asset, 0, pageSize)
+	for rows.Next() {
+		var asset Asset
+		var lastUpdated, recordedAt, sparkline string
+		if err := rows.Scan(
+			&asset.ID, &asset.Symbol, &asset.Name, &asset.Image, &asset.Rank, &asset.Price,
+			&asset.MarketCap, &asset.Volume24h, &asset.High24h, &asset.Low24h,
+			&asset.Change1h, &asset.Change24h, &asset.Change7d, &lastUpdated,
+			&recordedAt, &sparkline); err != nil {
+			return nil, 0, err
+		}
+		asset.LastUpdated, _ = time.Parse(time.RFC3339Nano, lastUpdated)
+		asset.RecordedAt, _ = time.Parse(time.RFC3339Nano, recordedAt)
+		if err := json.Unmarshal([]byte(sparkline), &asset.SparklineIn7d); err != nil {
+			return nil, 0, fmt.Errorf("leer sparkline %s: %w", asset.ID, err)
+		}
+		assets = append(assets, asset)
+	}
+	return assets, total, rows.Err()
+}
+
+func (s *Store) Summary(ctx context.Context) (Summary, error) {
+	var summary Summary
+	var updatedAt sql.NullString
+	err := s.db.QueryRowContext(ctx, `
+SELECT COUNT(*), COALESCE(SUM(market_cap), 0), COALESCE(SUM(volume_24h), 0), MAX(recorded_at)
+FROM assets`).Scan(&summary.Assets, &summary.MarketCap, &summary.Volume24h, &updatedAt)
+	if err != nil {
+		return Summary{}, err
+	}
+	if updatedAt.Valid {
+		summary.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedAt.String)
+	}
+	return summary, nil
+}
+
+func (s *Store) FX(ctx context.Context) ([]FXRate, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT f.base, f.currency, f.rate, f.rate_date, f.updated_at FROM fx_rates AS f
+WHERE f.rate_date = (
+ SELECT MAX(latest.rate_date) FROM fx_rates AS latest
+ WHERE latest.base = f.base AND latest.currency = f.currency
+)
+ORDER BY currency`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	rates := make([]FXRate, 0)
+	for rows.Next() {
+		var rate FXRate
+		var updatedAt string
+		if err := rows.Scan(&rate.Base, &rate.Currency, &rate.Rate, &rate.RateDate, &updatedAt); err != nil {
+			return nil, err
+		}
+		rate.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedAt)
+		rates = append(rates, rate)
+	}
+	return rates, rows.Err()
+}
+
+func (s *Store) History(ctx context.Context, assetID string, since time.Time) ([]PricePoint, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT recorded_at, price FROM price_history
+WHERE asset_id = ? AND recorded_at >= ? ORDER BY recorded_at`,
+		assetID, since.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	points := make([]PricePoint, 0)
+	for rows.Next() {
+		var recordedAt string
+		var point PricePoint
+		if err := rows.Scan(&recordedAt, &point.Price); err != nil {
+			return nil, err
+		}
+		point.At, _ = time.Parse(time.RFC3339Nano, recordedAt)
+		points = append(points, point)
+	}
+	return points, rows.Err()
+}
+
+func (s *Store) Events(ctx context.Context, limit int) ([]Event, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT id, level, event_type, message, created_at FROM events ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	events := make([]Event, 0, limit)
+	for rows.Next() {
+		var event Event
+		var createdAt string
+		if err := rows.Scan(&event.ID, &event.Level, &event.Type, &event.Message, &createdAt); err != nil {
+			return nil, err
+		}
+		event.CreatedAt, _ = time.Parse(time.RFC3339Nano, createdAt)
+		events = append(events, event)
+	}
+	return events, rows.Err()
+}
+
+func (s *Store) CleanupHistory(ctx context.Context, before time.Time) error {
+	_, err := s.db.ExecContext(ctx,
+		`DELETE FROM price_history WHERE recorded_at < ?`,
+		before.UTC().Format(time.RFC3339Nano))
+	return err
+}

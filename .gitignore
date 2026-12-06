@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+coverage/
+.angular/
+*.db
+*.db-shm
+*.db-wal
+*.log
+backend/static/*
+!backend/static/.gitkeep
+

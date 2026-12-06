@@ -1,0 +1,286 @@
+@if (!authenticated) {
+  <main class="login-shell">
+    <div class="login-orbit orbit-one"></div>
+    <div class="login-orbit orbit-two"></div>
+    <section class="login-card">
+      <div class="brand-mark">H</div>
+      <p class="eyebrow">MARKET INTELLIGENCE</p>
+      <h1>Agente <span>Hadoken</span></h1>
+      <p class="login-copy">Tu ventana a los mercados globales, en un solo lugar.</p>
+      <form (ngSubmit)="login()">
+        <label for="username">Usuario</label>
+        <input
+          id="username"
+          name="username"
+          [(ngModel)]="username"
+          autocomplete="username"
+          placeholder="Ingresá tu usuario"
+          required
+        />
+        <label for="password">Contraseña</label>
+        <input
+          id="password"
+          name="password"
+          [(ngModel)]="password"
+          autocomplete="current-password"
+          type="password"
+          placeholder="Ingresá tu contraseña"
+          required
+        />
+        @if (loginError) {
+          <p class="form-error" role="alert">{{ loginError }}</p>
+        }
+        <button class="primary-button login-button" type="submit" [disabled]="loading">
+          {{ loading ? 'Ingresando…' : 'Ingresar al dashboard' }}
+          <span aria-hidden="true">→</span>
+        </button>
+      </form>
+      <p class="login-footnote"><span class="secure-dot"></span> Conexión protegida · Datos informativos</p>
+    </section>
+  </main>
+} @else {
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Agente Hadoken">
+        <span class="brand-mark small">H</span>
+        <span>HADOKEN<span class="brand-sub"> / MARKET</span></span>
+      </a>
+      <div class="topbar-right">
+        <span class="live-pill"><i></i> LIVE MARKET</span>
+        <span class="updated-label">Actualizado {{ formatTime(dashboard?.summary?.updated_at) }}</span>
+        <button class="icon-button" type="button" aria-label="Actualizar ahora" (click)="refresh()" [disabled]="refreshing">
+          <span [class.spinning]="refreshing">↻</span>
+        </button>
+        <button class="user-menu" type="button" (click)="logout()" title="Cerrar sesión">
+          <span class="avatar">J</span>
+          <span>JOS</span>
+          <span class="logout-label">Salir</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="dashboard">
+      <section class="welcome-row">
+        <div>
+          <p class="eyebrow">SÁBADO, 05 DICIEMBRE 2026 <span class="eyebrow-dot"></span> MERCADOS GLOBALES</p>
+          <h1>Panel de <span>mercado</span></h1>
+          <p class="welcome-copy">Cotizaciones, tendencias y actividad en tiempo casi real.</p>
+        </div>
+        <div class="market-state">
+          <span class="status-pulse"></span>
+          <div>
+            <strong>{{ dashboard?.sync?.coingecko_configured ? 'Monitor activo' : 'Feed pendiente' }}</strong>
+            <small>
+              @if (dashboard?.sync?.market_last_success) {
+                Última sync {{ formatTime(dashboard?.sync?.market_last_success) }}
+              } @else {
+                @if (dashboard?.sync?.coingecko_configured) { Sincronizando mercado } @else { Configurá CoinGecko Pro }
+              }
+            </small>
+          </div>
+        </div>
+      </section>
+
+      @if (dashboardError) {
+        <div class="notice notice-error" role="alert">{{ dashboardError }}</div>
+      }
+      @if (dashboard && !dashboard.sync.coingecko_configured) {
+        <div class="notice notice-warn">
+          <span class="notice-icon">!</span>
+          <div>
+            <strong>Falta conectar CoinGecko Pro</strong>
+            <p>Agregá tu clave a <code>.env</code> como <code>COINGECKO_API_KEY</code> y reiniciá el backend. No se muestran precios simulados.</p>
+          </div>
+        </div>
+      }
+      @if (dashboard?.sync?.market_error) {
+        <div class="notice notice-error">
+          <span class="notice-icon">!</span>
+          <div><strong>No se pudo actualizar el mercado</strong><p>{{ dashboard?.sync?.market_error }}</p></div>
+        </div>
+      }
+      @if (dashboard?.sync && !dashboard?.sync?.market_complete && (dashboard?.sync?.market_assets ?? 0) > 0) {
+        <div class="notice notice-warn">
+          La sincronización alcanzó el límite de páginas configurado. Se muestran {{ dashboard?.sync?.market_assets }} activos.
+        </div>
+      }
+
+      <section class="stat-grid" aria-label="Resumen del mercado">
+        <article class="stat-card">
+          <div class="stat-head"><span>Capitalización de mercado</span><span class="stat-icon teal">↗</span></div>
+          <strong>{{ formatCompact(dashboard?.summary?.market_cap ?? 0) }}</strong>
+          <small class="stat-foot"><span class="positive">●</span> Capitalización de activos cargados</small>
+        </article>
+        <article class="stat-card">
+          <div class="stat-head"><span>Volumen 24 horas</span><span class="stat-icon violet">◉</span></div>
+          <strong>{{ formatCompact(dashboard?.summary?.volume_24h ?? 0) }}</strong>
+          <small class="stat-foot">Volumen reportado por la fuente</small>
+        </article>
+        <article class="stat-card">
+          <div class="stat-head"><span>Activos cripto</span><span class="stat-icon amber">◇</span></div>
+          <strong>{{ (dashboard?.summary?.assets ?? 0) | number }}</strong>
+          <small class="stat-foot">
+            @if (dashboard?.sync?.market_complete) { Cobertura completa del proveedor } @else { Activos guardados localmente }
+          </small>
+        </article>
+        <article class="stat-card fx-stat">
+          <div class="stat-head"><span>Referencias FX</span><span class="stat-icon blue">⇄</span></div>
+          <strong>{{ fxRates.length }} <em>pares</em></strong>
+          <small class="stat-foot">Referencia diaria · base USD</small>
+        </article>
+      </section>
+
+      <section class="main-grid">
+        <article class="panel chart-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">TENDENCIA DE MERCADO</p>
+              <h2>
+                @if (selectedAsset) {
+                  {{ selectedAsset.name }} <span class="symbol-tag">{{ selectedAsset.symbol }}</span>
+                } @else {
+                  Evolución de activos
+                }
+              </h2>
+            </div>
+            @if (selectedAsset) {
+              <div class="chart-price">
+                <strong>{{ formatPrice(selectedAsset.price) }}</strong>
+                <span [class.positive]="chartUp" [class.negative]="!chartUp">
+                  {{ formatPercent(selectedAsset.change_24h) }} <small>24h</small>
+                </span>
+              </div>
+            }
+          </div>
+          <div class="chart-meta">
+            <span class="chart-legend"><i [class.down]="!chartUp"></i> {{ chartSource }}</span>
+            @if (selectedAsset) { <span>Máx. 24h {{ formatPrice(selectedAsset.high_24h) }}</span> }
+          </div>
+          @if (chartValues.length > 1) {
+            <div class="chart-wrap">
+              <div class="chart-gridline line-one"></div>
+              <div class="chart-gridline line-two"></div>
+              <div class="chart-gridline line-three"></div>
+              <svg viewBox="0 0 1000 240" preserveAspectRatio="none" role="img" [attr.aria-label]="selectedAsset?.name + ' price trend chart'">
+                <defs>
+                  <linearGradient id="area-fill" x1="0" x2="0" y1="0" y2="1">
+                    <stop offset="0%" [attr.stop-color]="chartUp ? '#45d6b3' : '#f27676'" stop-opacity=".24" />
+                    <stop offset="100%" [attr.stop-color]="chartUp ? '#45d6b3' : '#f27676'" stop-opacity="0" />
+                  </linearGradient>
+                </defs>
+                <path [attr.d]="chartPath(chartValues) + ' L 1000 240 L 0 240 Z'" fill="url(#area-fill)"></path>
+                <path [attr.d]="chartPath(chartValues)" fill="none" [attr.stroke]="chartUp ? '#45d6b3' : '#f27676'" stroke-width="3" vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"></path>
+              </svg>
+            </div>
+          } @else {
+            <div class="chart-empty">
+              <div class="empty-chart-icon">⌁</div>
+              <strong>La curva aparecerá cuando haya datos</strong>
+              <span>Conectá el proveedor y dejá que se acumulen cotizaciones.</span>
+            </div>
+          }
+          <div class="chart-axis"><span>Hace 7 días</span><span>Hace 3 días</span><span>Ahora</span></div>
+          @if (selectedAsset) {
+            <div class="chart-footer">
+              <span>Rango 24h <strong>{{ formatPrice(selectedAsset.low_24h) }}</strong> — <strong>{{ formatPrice(selectedAsset.high_24h) }}</strong></span>
+              <span>Fuente: CoinGecko Pro</span>
+            </div>
+          }
+        </article>
+
+        <article class="panel fx-panel">
+          <div class="panel-heading">
+            <div><p class="eyebrow">TIPOS DE CAMBIO</p><h2>Monedas principales</h2></div>
+            <span class="daily-badge">DIARIO</span>
+          </div>
+          <div class="fx-list">
+            @for (rate of fxRates; track trackFX($index, rate)) {
+              <div class="fx-row">
+                <div class="currency-badge">{{ rate.currency.slice(0, 2) }}</div>
+                <div class="fx-name"><strong>{{ rate.currency }}</strong><small>USD / {{ rate.currency }}</small></div>
+                <div class="fx-value"><strong>{{ rate.rate | number: '1.2-4' }}</strong><small>{{ rate.rate_date }}</small></div>
+              </div>
+            } @empty {
+              <div class="fx-empty">Esperando la primera actualización FX.</div>
+            }
+          </div>
+          <p class="source-note">Referencia de bancos centrales · Frankfurter</p>
+        </article>
+      </section>
+
+      <section class="panel assets-panel">
+        <div class="panel-heading assets-heading">
+          <div>
+            <p class="eyebrow">MERCADO CRIPTO</p>
+            <h2>Activos digitales <span class="count-tag">{{ totalAssets | number }}</span></h2>
+          </div>
+          <label class="search-box">
+            <span aria-hidden="true">⌕</span>
+            <input #searchInput [value]="search" (input)="onSearch(searchInput.value)" placeholder="Buscar activo..." aria-label="Buscar activo" />
+            <kbd>⌘ K</kbd>
+          </label>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr><th>#</th><th>Activo</th><th>Precio</th><th>1h</th><th>24h</th><th>7d</th><th>Cap. mercado</th><th>Volumen 24h</th></tr>
+            </thead>
+            <tbody>
+              @for (asset of assets; track trackAsset($index, asset)) {
+                <tr [class.selected-row]="selectedAsset?.id === asset.id" (click)="selectAsset(asset)" tabindex="0" (keydown.enter)="selectAsset(asset)">
+                  <td class="rank-cell">{{ asset.rank || '—' }}</td>
+                  <td>
+                    <div class="asset-cell">
+                      @if (asset.image) { <img [src]="asset.image" [alt]="''" loading="lazy" /> } @else { <span class="coin-fallback">{{ asset.symbol.slice(0, 1) }}</span> }
+                      <span><strong>{{ asset.name }}</strong><small>{{ asset.symbol }}</small></span>
+                    </div>
+                  </td>
+                  <td class="price-cell">{{ formatPrice(asset.price) }}</td>
+                  <td [class.positive]="asset.change_1h >= 0" [class.negative]="asset.change_1h < 0">{{ formatPercent(asset.change_1h) }}</td>
+                  <td [class.positive]="asset.change_24h >= 0" [class.negative]="asset.change_24h < 0">{{ formatPercent(asset.change_24h) }}</td>
+                  <td [class.positive]="asset.change_7d >= 0" [class.negative]="asset.change_7d < 0">{{ formatPercent(asset.change_7d) }}</td>
+                  <td>{{ formatCompact(asset.market_cap) }}</td>
+                  <td>{{ formatCompact(asset.volume_24h) }}</td>
+                </tr>
+              } @empty {
+                <tr><td class="table-empty" colspan="8">
+                  @if (dashboard?.sync?.coingecko_configured) { No hay activos disponibles todavía. } @else { Configurá CoinGecko Pro para cargar cotizaciones reales. }
+                </td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="table-footer">
+          <span>Mostrando {{ assets.length }} de {{ totalAssets | number }} activos</span>
+          <div class="pagination">
+            <button type="button" (click)="changePage(-1)" [disabled]="page <= 1" aria-label="Página anterior">←</button>
+            <span>Página {{ page }} de {{ lastPage }}</span>
+            <button type="button" (click)="changePage(1)" [disabled]="page >= lastPage" aria-label="Página siguiente">→</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="bottom-grid">
+        <article class="panel disclaimer-panel">
+          <span class="disclaimer-mark">i</span>
+          <div><strong>Información de mercado, no asesoramiento financiero</strong><p>Los precios pueden tener retrasos, errores o cobertura limitada. La volatilidad histórica no garantiza resultados futuros. Verificá fuentes y evaluá tu situación antes de tomar decisiones.</p></div>
+        </article>
+        <article class="panel activity-panel">
+          <div class="panel-heading"><div><p class="eyebrow">SISTEMA</p><h2>Actividad reciente</h2></div><span class="activity-live">● LOG</span></div>
+          <div class="activity-list">
+            @for (event of events; track trackEvent($index, event)) {
+              <div class="activity-row">
+                <span class="activity-dot" [class.event-error]="event.level === 'error'" [class.event-warning]="event.level === 'warning'"></span>
+                <span class="activity-message"><strong>{{ event.message }}</strong><small>{{ event.type }}</small></span>
+                <time>{{ formatTime(event.created_at) }}</time>
+              </div>
+            } @empty {
+              <div class="activity-empty">El registro aparecerá cuando comiencen las sincronizaciones.</div>
+            }
+          </div>
+        </article>
+      </section>
+      <footer class="page-footer"><span>HADOKEN MARKET <b>·</b> DATOS DE REFERENCIA</span><span>Cripto: cada {{ dashboard?.sync?.refresh_seconds ?? 60 }} s <b>·</b> FX: diario</span></footer>
+    </main>
+  </div>
+}

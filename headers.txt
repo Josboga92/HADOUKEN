@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Content-Security-Policy: default-src 'self'; img-src 'self' https://assets.coingecko.com https://coin-images.coingecko.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'
+Content-Type: application/json; charset=utf-8
+Referrer-Policy: no-referrer
+Set-Cookie: hadoken_session=0gQjCi7ILDInrWcWNJ4dqB5hli6BUApVxueXy0CLEx4; Path=/; Expires=Sun, 06 Dec 2026 15:34:33 GMT; Max-Age=43200; HttpOnly; SameSite=Strict
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Date: Sun, 06 Dec 2026 03:34:33 GMT
+Content-Length: 19
+
