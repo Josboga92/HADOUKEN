@@ -281,6 +281,19 @@
         </article>
       </section>
       <footer class="page-footer"><span>HADOKEN MARKET <b>·</b> DATOS DE REFERENCIA</span><span>Cripto: cada {{ dashboard?.sync?.refresh_seconds ?? 60 }} s <b>·</b> FX: diario</span></footer>
+
+      <!-- Bottom Navigation for Mobile -->
+      <nav class="bottom-nav">
+        <a class="bottom-nav-item active" href="/" aria-label="Dashboard">
+          <span class="nav-icon">📊</span><span>Dashboard</span>
+        </a>
+        <a class="bottom-nav-item" href="#" (click)="refresh()" aria-label="Actualizar">
+          <span class="nav-icon">🔄</span><span>Actualizar</span>
+        </a>
+        <a class="bottom-nav-item" href="#" (click)="logout()" aria-label="Salir">
+          <span class="nav-icon">🚪</span><span>Salir</span>
+        </a>
+      </nav>
     </main>
   </div>
 }

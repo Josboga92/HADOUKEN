@@ -245,3 +245,254 @@ tbody tr.selected-row { box-shadow: inset 2px 0 #53ceb0; }
   .stat-foot { font-size: 8px; }
   .login-card { padding: 32px 26px; }
 }
+
+/* ==========================================
+   MOBILE OPTIMIZATIONS - Touch & Responsive
+   ========================================== */
+
+/* Safe area support for iPhone notch/home indicator */
+@supports (padding: max(0px)) {
+  .app-shell {
+    padding-bottom: max(0px, env(safe-area-inset-bottom));
+    padding-top: max(0px, env(safe-area-inset-top));
+    padding-left: max(0px, env(safe-area-inset-left));
+    padding-right: max(0px, env(safe-area-inset-right));
+  }
+  .dashboard {
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+  }
+  .login-card {
+    padding-left: max(26px, env(safe-area-inset-left));
+    padding-right: max(26px, env(safe-area-inset-right));
+  }
+}
+
+/* Touch targets minimum 44px for mobile */
+button, a, [role="button"], input[type="button"] {
+  min-height: 44px;
+  min-width: 44px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Prevent double-tap zoom on inputs/buttons */
+input, select, textarea {
+  font-size: 16px !important; /* Prevents iOS zoom on focus */
+}
+
+/* Login form mobile optimizations */
+@media (max-width: 480px) {
+  .login-shell { padding: 16px; }
+  .login-card {
+    width: calc(100vw - 32px);
+    padding: 32px 24px;
+    border-radius: 16px;
+  }
+  .login-card input { height: 52px; font-size: 16px; }
+  .login-button { height: 52px; font-size: 16px; }
+  .brand-mark { width: 44px; height: 44px; font-size: 22px; margin-bottom: 24px; }
+  .eyebrow { font-size: 9px; letter-spacing: 1.4px; }
+  .login-card h1 { font-size: 26px; }
+  .login-copy { font-size: 13px; margin-bottom: 28px; }
+  .login-footnote { font-size: 10px; }
+  .login-orbit { width: 320px; height: 320px; }
+  .orbit-one { transform: translate(-200px, -100px); }
+  .orbit-two { transform: translate(220px, 160px) scale(1.2); }
+}
+
+/* Dashboard mobile optimizations */
+@media (max-width: 720px) {
+  .topbar { height: 56px; padding: 0 12px; }
+  .brand { font-size: 12px; letter-spacing: 0.8px; }
+  .brand-mark.small { width: 28px; height: 28px; font-size: 15px; margin: 0 8px 0 0; }
+  .topbar-right { gap: 10px; }
+  .live-pill { padding: 5px 8px; font-size: 8px; gap: 5px; }
+  .icon-button { height: 36px; width: 36px; font-size: 18px; }
+  .user-menu { gap: 6px; }
+  .avatar { width: 26px; height: 26px; font-size: 14px; }
+
+  .dashboard { padding-top: 20px; padding-bottom: 90px; } /* Space for bottom nav */
+  .welcome-row { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .market-state { width: 100%; min-width: auto; padding: 10px 12px; }
+  .welcome-row h1 { font-size: 24px; }
+  .welcome-copy { font-size: 12px; }
+
+  .stat-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .stat-card { min-height: 100px; padding: 12px; }
+  .stat-card > strong { font-size: 20px; }
+  .stat-head { font-size: 9px; }
+  .stat-foot { font-size: 9px; }
+
+  .main-grid { grid-template-columns: 1fr; gap: 10px; }
+  .panel { padding: 12px; }
+
+  .stat-grid.fx-stat .stat-card > strong em { font-size: 11px; }
+
+  .assets-heading { flex-direction: column; align-items: flex-start; gap: 10px; padding: 0 12px 12px; }
+  .search-box { width: 100%; height: 40px; }
+  .search-box input { font-size: 14px; }
+  .search-box kbd { font-size: 9px; padding: 2px 5px; }
+
+  table { font-size: 11px; }
+  th, td { padding: 10px 12px; font-size: 11px; }
+  th:nth-child(1), td:nth-child(1) { display: none; } /* Hide rank on mobile */
+  .asset-cell { gap: 8px; }
+  .asset-cell img, .coin-fallback { width: 28px; height: 28px; }
+  .asset-cell strong { font-size: 11px; }
+  .asset-cell small { font-size: 9px; }
+  .price-cell { font-size: 11px; font-weight: 700; }
+  .table-footer { padding: 10px 12px; font-size: 10px; }
+  .pagination button { width: 30px; height: 30px; }
+
+  .chart-wrap { height: 180px; }
+  .chart-price strong { font-size: 16px; }
+  .chart-meta { margin-top: 12px; }
+
+  .fx-row { padding: 8px 0; }
+  .fx-row .currency-badge { width: 28px; height: 28px; font-size: 9px; margin-right: 8px; }
+  .fx-name strong { font-size: 11px; }
+  .fx-value strong { font-size: 11px; }
+
+  .bottom-grid { grid-template-columns: 1fr; gap: 10px; }
+  .activity-row { padding: 6px 0; gap: 8px; }
+  .activity-message strong { font-size: 10px; }
+  .activity-message small { font-size: 8px; }
+  .activity-row time { font-size: 8px; }
+  .activity-dot { width: 6px; height: 6px; }
+
+  .page-footer { flex-direction: column; gap: 6px; padding: 14px 2px 0; font-size: 8px; text-align: center; }
+  .notice { padding: 10px 12px; font-size: 11px; gap: 10px; }
+  .notice-icon { width: 20px; height: 20px; font-size: 10px; }
+}
+
+/* Extra small phones */
+@media (max-width: 375px) {
+  .dashboard { padding-bottom: 100px; }
+  .stat-card { min-height: 95px; padding: 11px; }
+  .stat-card > strong { font-size: 18px; }
+  .login-card { padding: 28px 20px; }
+  .chart-wrap { height: 160px; }
+  .fx-row { padding: 6px 0; }
+}
+
+/* Landscape orientation on mobile */
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 800px) {
+  .topbar { height: 48px; padding: 0 12px; }
+  .dashboard { padding-top: 16px; padding-bottom: 16px; }
+  .stat-grid { grid-template-columns: repeat(4, 1fr); }
+  .main-grid { grid-template-columns: 1fr 1fr; }
+  .login-card { padding: 24px 20px; }
+  .login-card input { height: 44px; }
+  .login-button { height: 44px; }
+}
+
+/* Pull-to-refresh visual feedback */
+.refreshing-indicator {
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  z-index: 1000;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #53cdb2;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(17, 22, 35, .9);
+  padding: 6px 10px;
+  border-radius: 20px;
+  border: 1px solid #293143;
+  pointer-events: none;
+}
+
+/* Smooth scroll for tables on mobile */
+.table-scroll {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+/* Hide desktop-only elements on mobile */
+.mobile-only { display: none !important; }
+
+@media (max-width: 720px) {
+  .mobile-only { display: block !important; }
+  .desktop-only { display: none !important; }
+}
+
+/* Bottom navigation for mobile */
+@media (max-width: 720px) {
+  .bottom-nav {
+    position: fixed;
+    bottom: env(safe-area-inset-bottom);
+    left: 0;
+    right: 0;
+    height: 70px;
+    background: rgba(12, 17, 28, .94);
+    border-top: 1px solid #202636;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    z-index: 500;
+    backdrop-filter: blur(10px);
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .bottom-nav-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    color: #7d8799;
+    text-decoration: none;
+    font-size: 10px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    min-width: 60px;
+    transition: background .2s, color .2s;
+  }
+  .bottom-nav-item.active {
+    color: #53cdb2;
+    background: rgba(83, 205, 178, .1);
+  }
+  .bottom-nav-item svg, .bottom-nav-item .nav-icon {
+    width: 24px;
+    height: 24px;
+    display: block;
+  }
+  .bottom-nav-item span {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 60px;
+  }
+}
+
+/* Loading states for mobile */
+.skeleton {
+  background: linear-gradient(90deg, #141c2a 25%, #1e293b 50%, #141c2a 75%);
+  background-size: 200% 100%;
+  animation: skeleton-pulse 1.4s infinite;
+  border-radius: 4px;
+}
+@keyframes skeleton-pulse {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Improved focus states for accessibility */
+button:focus-visible, a:focus-visible, input:focus-visible {
+  outline: 2px solid #53cdb2;
+  outline-offset: 2px;
+}
+
+/* Reduce motion for accessibility */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .spinning { animation: none; }
+}

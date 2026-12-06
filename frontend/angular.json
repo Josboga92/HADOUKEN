@@ -27,6 +27,14 @@
               {
                 "glob": "**/*",
                 "input": "public"
+              },
+              {
+                "glob": "manifest.webmanifest",
+                "input": "src"
+              },
+              {
+                "glob": "**/*",
+                "input": "src/assets/icons"
               }
             ],
             "styles": [
