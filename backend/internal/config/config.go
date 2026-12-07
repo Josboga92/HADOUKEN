@@ -45,12 +45,12 @@ func Load() (Config, error) {
 	cfg := Config{
 		BindAddress:        bindAddress,
 		User:               env("APP_USER", "JOS"),
-		Password:           env("APP_PASSWORD", "Riu79$$"),
+		Password:           env("APP_PASSWORD", ""),
 		CookieSecure:       strings.EqualFold(env("COOKIE_SECURE", "false"), "true"),
 		DatabasePath:       env("DATABASE_PATH", "../data/market.db"),
 		CoinGeckoAPIKey:    strings.TrimSpace(os.Getenv("COINGECKO_API_KEY")),
 		CoinGeckoAPIBase:   strings.TrimRight(env("COINGECKO_API_BASE", "https://pro-api.coingecko.com/api/v3"), "/"),
-		FrankfurterAPIBase: strings.TrimRight(env("FRANKFURTER_API_BASE", "https://api.frankfurter.app"), "/"),
+		FrankfurterAPIBase: strings.TrimRight(env("FRANKFURTER_API_BASE", "https://api.frankfurter.dev/v1"), "/"),
 	}
 	if cfg.Password == "" {
 		return Config{}, fmt.Errorf("APP_PASSWORD no está configurada; define el acceso local en el archivo .env")
@@ -85,8 +85,8 @@ func Load() (Config, error) {
 		if !publicAccess {
 			return Config{}, fmt.Errorf("el bind no local requiere PUBLIC_ACCESS=true")
 		}
-		if len(cfg.Password) < 16 || strings.EqualFold(cfg.Password, "BOGA") {
-			return Config{}, fmt.Errorf("para acceso público APP_PASSWORD debe tener al menos 16 caracteres y no puede ser BOGA")
+		if len(cfg.Password) < 16 {
+			return Config{}, fmt.Errorf("para acceso público APP_PASSWORD debe tener al menos 16 caracteres")
 		}
 		if !cfg.CookieSecure {
 			return Config{}, fmt.Errorf("para acceso público configura COOKIE_SECURE=true y publica el servicio detrás de HTTPS")

@@ -16,3 +16,4 @@ headers.txt
 login_payload.json
 *.pem
 
+__pycache__/

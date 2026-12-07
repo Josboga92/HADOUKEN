@@ -17,6 +17,7 @@ type Status struct {
 	MarketError         string     `json:"market_error,omitempty"`
 	MarketAssets        int        `json:"market_assets"`
 	MarketComplete      bool       `json:"market_complete"`
+	MarketSource        string     `json:"market_source,omitempty"`
 	FXLastSuccess       *time.Time `json:"fx_last_success,omitempty"`
 	FXError             string     `json:"fx_error,omitempty"`
 	RefreshSeconds      int        `json:"refresh_seconds"`
@@ -57,13 +58,20 @@ func (s *Syncer) Status() Status {
 }
 
 func (s *Syncer) Start(ctx context.Context) {
-	s.syncFX(ctx)
-	s.syncMarkets(ctx)
+	if removed, err := s.store.RemoveFallbackDuplicates(ctx); err != nil {
+		_ = s.store.Log(ctx, "error", "duplicate_cleanup_failed", "No se pudieron depurar activos duplicados")
+	} else if removed > 0 {
+		_ = s.store.Log(ctx, "info", "duplicate_cleanup", fmt.Sprintf("Se depuraron %d activos duplicados del respaldo Binance", removed))
+	}
 
 	marketTicker := time.NewTicker(s.cfg.MarketRefresh)
 	fxTicker := time.NewTicker(24 * time.Hour)
 	cleanupTicker := time.NewTicker(24 * time.Hour)
 	go func() {
+		// La primera sincronización corre en segundo plano para que el servidor
+		// HTTP (y el health check) respondan de inmediato al arrancar.
+		s.syncFX(ctx)
+		s.syncMarkets(ctx)
 		defer marketTicker.Stop()
 		defer fxTicker.Stop()
 		defer cleanupTicker.Stop()
@@ -94,10 +102,22 @@ func (s *Syncer) syncMarkets(parent context.Context) {
 	s.status.MarketComplete = false
 	s.mu.Unlock()
 
+	source := "CoinGecko"
+	if s.cfg.CoinGeckoAPIKey != "" {
+		source = "CoinGecko Pro"
+	}
 	total, complete, err := s.fetchMarketPages(ctx, now)
+	if err != nil && total > 0 {
+		// Algunas páginas se guardaron antes del error (típicamente HTTP 429):
+		// se conserva lo obtenido en vez de mezclarlo con otra fuente.
+		_ = s.store.Log(ctx, "warning", "coingecko_partial", fmt.Sprintf("CoinGecko interrumpido tras %d activos: %s", total, err.Error()))
+		err = nil
+		complete = false
+	}
 	if err != nil {
-		// Fallback a Binance si CoinGecko falla
+		// Fallback a Binance si CoinGecko falla por completo
 		_ = s.store.Log(ctx, "warning", "coingecko_failed", fmt.Sprintf("CoinGecko falló: %s. Intentando Binance...", err.Error()))
+		source = "Binance"
 		total, complete, err = s.fetchBinanceMarkets(ctx, now)
 	}
 	if err != nil {
@@ -112,8 +132,9 @@ func (s *Syncer) syncMarkets(parent context.Context) {
 	s.status.MarketLastSuccess = &now
 	s.status.MarketAssets = total
 	s.status.MarketComplete = complete
+	s.status.MarketSource = source
 	s.mu.Unlock()
-	message := fmt.Sprintf("Cotizaciones cripto actualizadas: %d activos", total)
+	message := fmt.Sprintf("Cotizaciones cripto actualizadas desde %s: %d activos", source, total)
 	if !complete {
 		message += " (alcanzó el límite de páginas configurado)"
 	}
@@ -152,7 +173,7 @@ func (s *Syncer) fetchBinanceMarkets(ctx context.Context, recordedAt time.Time) 
 	if len(assets) == 0 {
 		return 0, true, nil
 	}
-	if err := s.store.SaveAssets(ctx, assets, recordedAt); err != nil {
+	if err := s.store.MergeFallbackAssets(ctx, assets, recordedAt); err != nil {
 		return 0, false, fmt.Errorf("guardar activos Binance: %w", err)
 	}
 	return len(assets), true, nil

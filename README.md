@@ -5,22 +5,24 @@ Go en el backend y SQLite para eventos y series locales.
 
 ## Stack
 
-- **Backend:** Go 1.27+, servidor HTTP REST, autenticación por cookie (bcrypt), almacenamiento SQLite
+- **Backend:** Go 1.24+, servidor HTTP REST, autenticación por cookie (bcrypt), almacenamiento SQLite
 - **Frontend:** Angular 22, SCSS, gráficos SVG, servicios HTTP con credenciales
 - **APIs de mercado:** CoinGecko (cripto, primario), Binance (cripto, respaldo automático), Frankfurter (tipos de cambio FX)
 
 ## Alcance y límites
 
-- La fuente cripto consulta CoinGecko API gratuita y, en caso de fallo o rate limit, usa automáticamente Binance como respaldo.
+- La fuente cripto consulta CoinGecko (API gratuita, o Pro si hay `COINGECKO_API_KEY`). Si CoinGecko
+  corta a mitad de la paginación (rate limit) se conservan las páginas obtenidas; si falla por completo
+  se usa Binance como respaldo, que solo actualiza precios de los activos ya conocidos (sin duplicarlos).
 - La sincronización cripto está configurada cada 60 segundos.
-- Los pares FX se consultan con frecuencia diaria a través de Frankfurter.
+- Los pares FX se consultan con frecuencia diaria a través de Frankfurter (`https://api.frankfurter.dev/v1`).
 - Los gráficos muestran el historial local acumulado y la tendencia del proveedor.
 - Los datos son informativos: no son asesoramiento financiero.
 
 ## Requisitos
 
 - Go 1.24 o superior
-- Node.js LTS y npm
+- Node.js 24.15+ (o 22.22.3+) y npm — lo exige Angular CLI 22
 
 ## Configuración local
 
@@ -51,11 +53,10 @@ Go en el backend y SQLite para eventos y series locales.
 
 ## Acceso
 
-- **URL:** http://127.0.0.1:8080/
-- **Usuario:** `JOS`
-- **Contraseña:** `BOGA`
-
-> ⚠️ Estas credenciales son solo para desarrollo local. No las uses en producción.
+- **URL:** http://127.0.0.1:8080/ (backend sirviendo el build) o http://localhost:4200 (`npm start`)
+- **Usuario:** el valor de `APP_USER` en `.env` (por defecto `JOS`)
+- **Contraseña:** el valor de `APP_PASSWORD` en `.env`. No hay contraseña por defecto: el backend
+  no arranca si no está definida.
 
 ## Despliegue en Render
 

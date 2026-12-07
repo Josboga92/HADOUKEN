@@ -36,6 +36,7 @@ export interface SyncStatus {
   market_error?: string;
   market_assets: number;
   market_complete: boolean;
+  market_source?: string;
   fx_last_success?: string;
   fx_error?: string;
   refresh_seconds: number;

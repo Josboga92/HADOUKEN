@@ -62,7 +62,7 @@
     <main class="dashboard">
       <section class="welcome-row">
         <div>
-          <p class="eyebrow">SÁBADO, 05 DICIEMBRE 2026 <span class="eyebrow-dot"></span> MERCADOS GLOBALES</p>
+          <p class="eyebrow">{{ todayLabel }} <span class="eyebrow-dot"></span> MERCADOS GLOBALES</p>
           <h1>Panel de <span>mercado</span></h1>
           <p class="welcome-copy">Cotizaciones, tendencias y actividad en tiempo casi real.</p>
         </div>
@@ -74,7 +74,7 @@
               @if (dashboard?.sync?.market_last_success) {
                 Última sync {{ formatTime(dashboard?.sync?.market_last_success) }}
               } @else {
-                @if (dashboard?.sync?.coingecko_configured) { Sincronizando mercado } @else { Configurá CoinGecko Pro }
+                @if (dashboard?.sync?.coingecko_configured) { Sincronizando mercado } @else { Configurá CoinGecko }
               }
             </small>
           </div>
@@ -183,7 +183,7 @@
           @if (selectedAsset) {
             <div class="chart-footer">
               <span>Rango 24h <strong>{{ formatPrice(selectedAsset.low_24h) }}</strong> — <strong>{{ formatPrice(selectedAsset.high_24h) }}</strong></span>
-              <span>Fuente: CoinGecko Pro</span>
+              <span>Fuente: {{ dashboard?.sync?.market_source || 'CoinGecko' }}</span>
             </div>
           }
         </article>

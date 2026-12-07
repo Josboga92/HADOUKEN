@@ -3,7 +3,7 @@
 # ==========================================
 
 # Stage 1: Build Frontend (Angular)
-FROM node:22-bookworm-slim AS frontend
+FROM node:24-bookworm-slim AS frontend
 WORKDIR /app/frontend
 
 # Instalar dependencias
@@ -31,7 +31,7 @@ RUN CGO_ENABLED=0 go build -o servidor ./cmd/server/
 # ==========================================
 # Stage 3: Runtime (Alpine ligero)
 # ==========================================
-FROM alpine:3.18
+FROM alpine:3.22
 WORKDIR /app
 
 # Instalar certificados CA para HTTPS

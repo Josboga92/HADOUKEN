@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin, Subscription } from 'rxjs';
 import { MarketService } from './market.service';
@@ -40,7 +40,19 @@ export class App implements OnInit, OnDestroy {
   private searchHandle: number | undefined;
   private activeRequest?: Subscription;
 
-  constructor(private readonly market: MarketService) {}
+  constructor(
+    private readonly market: MarketService,
+    private readonly cdr: ChangeDetectorRef,
+  ) {}
+
+  /**
+   * La app corre sin zone.js (zoneless, default de Angular 21+): los cambios
+   * hechos dentro de callbacks HTTP o timers no se pintan solos. Hay que
+   * avisarle a Angular después de cada actualización asíncrona.
+   */
+  private render(): void {
+    this.cdr.markForCheck();
+  }
 
   ngOnInit(): void {
     this.market.session().subscribe({
@@ -48,6 +60,7 @@ export class App implements OnInit, OnDestroy {
       error: () => {
         this.loading = false;
         this.authenticated = false;
+        this.render();
       },
     });
   }
@@ -76,6 +89,7 @@ export class App implements OnInit, OnDestroy {
           error.status === 429
             ? 'Demasiados intentos. Esperá un minuto y probá de nuevo.'
             : 'Usuario o contraseña incorrectos.';
+        this.render();
       },
     });
   }
@@ -90,6 +104,7 @@ export class App implements OnInit, OnDestroy {
   openDashboard(): void {
     this.authenticated = true;
     this.loading = false;
+    this.render();
     this.refresh();
     if (this.pollHandle === undefined) {
       this.pollHandle = window.setInterval(() => this.refresh(), 60_000);
@@ -98,6 +113,7 @@ export class App implements OnInit, OnDestroy {
 
   closeDashboard(): void {
     this.authenticated = false;
+    this.loading = false;
     this.dashboard = null;
     this.assets = [];
     this.events = [];
@@ -108,6 +124,7 @@ export class App implements OnInit, OnDestroy {
       window.clearInterval(this.pollHandle);
       this.pollHandle = undefined;
     }
+    this.render();
   }
 
   refresh(): void {
@@ -116,6 +133,7 @@ export class App implements OnInit, OnDestroy {
     }
     this.refreshing = true;
     this.dashboardError = '';
+    this.render();
     this.activeRequest = forkJoin({
       dashboard: this.market.dashboard(),
       assets: this.market.assets(this.page, this.pageSize, this.search),
@@ -136,6 +154,7 @@ export class App implements OnInit, OnDestroy {
         }
         this.refreshing = false;
         this.loading = false;
+        this.render();
       },
       error: (error: { status?: number }) => {
         this.refreshing = false;
@@ -145,6 +164,7 @@ export class App implements OnInit, OnDestroy {
           return;
         }
         this.dashboardError = 'No se pudo actualizar el panel. Revisá el backend.';
+        this.render();
       },
     });
   }
@@ -168,8 +188,14 @@ export class App implements OnInit, OnDestroy {
     this.selectedAsset = asset;
     this.history = [];
     this.market.history(asset.id, 24).subscribe({
-      next: (result) => (this.history = result.items),
-      error: () => (this.history = []),
+      next: (result) => {
+        this.history = result.items;
+        this.render();
+      },
+      error: () => {
+        this.history = [];
+        this.render();
+      },
     });
   }
 
@@ -209,6 +235,19 @@ export class App implements OnInit, OnDestroy {
   get chartUp(): boolean {
     const values = this.chartValues;
     return values.length > 1 && values[values.length - 1] >= values[0];
+  }
+
+  get todayLabel(): string {
+    return new Intl.DateTimeFormat('es-PY', {
+      weekday: 'long',
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+    })
+      .format(new Date())
+      .replace(' de ', ' ')
+      .replace(' de ', ' ')
+      .toUpperCase();
   }
 
   get lastPage(): number {

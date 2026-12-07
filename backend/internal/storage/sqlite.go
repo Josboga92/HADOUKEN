@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -179,6 +180,80 @@ ON CONFLICT(id) DO UPDATE SET
 	return tx.Commit()
 }
 
+// MergeFallbackAssets integra cotizaciones de una fuente de respaldo (Binance)
+// que identifica activos por ticker. Si ya existe un activo con ese símbolo
+// (cargado desde CoinGecko), actualiza solo sus campos de precio y conserva
+// nombre, logo, ranking y capitalización; así no se crean duplicados como
+// "btc" junto a "bitcoin". Los símbolos desconocidos se insertan sin ranking.
+func (s *Store) MergeFallbackAssets(ctx context.Context, assets []Asset, recordedAt time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	recorded := recordedAt.UTC().Format(time.RFC3339Nano)
+	newAssets := make([]Asset, 0)
+	for _, asset := range assets {
+		var existingID string
+		err := tx.QueryRowContext(ctx, `
+SELECT id FROM assets WHERE symbol = ? AND id <> ?
+ORDER BY CASE WHEN rank = 0 THEN 1 ELSE 0 END, rank, market_cap DESC LIMIT 1`,
+			asset.Symbol, asset.ID).Scan(&existingID)
+		if errors.Is(err, sql.ErrNoRows) {
+			newAssets = append(newAssets, asset)
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("buscar activo %s: %w", asset.Symbol, err)
+		}
+		lastUpdated := asset.LastUpdated
+		if lastUpdated.IsZero() {
+			lastUpdated = recordedAt
+		}
+		if _, err := tx.ExecContext(ctx, `
+UPDATE assets SET price = ?, high_24h = ?, low_24h = ?, change_24h = ?,
+ last_updated = ?, recorded_at = ? WHERE id = ?`,
+			asset.Price, asset.High24h, asset.Low24h, asset.Change24h,
+			lastUpdated.UTC().Format(time.RFC3339Nano), recorded, existingID); err != nil {
+			return fmt.Errorf("actualizar activo %s: %w", existingID, err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT OR REPLACE INTO price_history(asset_id, recorded_at, price) VALUES(?, ?, ?)`,
+			existingID, recorded, asset.Price); err != nil {
+			return fmt.Errorf("guardar historial de %s: %w", existingID, err)
+		}
+		// Si quedó una fila "huérfana" del respaldo con el mismo ticker, se elimina.
+		if _, err := tx.ExecContext(ctx, `DELETE FROM assets WHERE id = ? AND image = '' AND market_cap = 0`, asset.ID); err != nil {
+			return fmt.Errorf("depurar duplicado %s: %w", asset.ID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if len(newAssets) == 0 {
+		return nil
+	}
+	return s.SaveAssets(ctx, newAssets, recordedAt)
+}
+
+// RemoveFallbackDuplicates borra filas creadas por el respaldo Binance (sin logo
+// ni capitalización, con id igual al ticker) cuando ya existe el mismo símbolo
+// con datos completos. Corrige bases creadas por versiones anteriores.
+func (s *Store) RemoveFallbackDuplicates(ctx context.Context) (int64, error) {
+	result, err := s.db.ExecContext(ctx, `
+DELETE FROM assets
+WHERE image = '' AND market_cap = 0 AND id = lower(symbol)
+  AND EXISTS (
+    SELECT 1 FROM assets AS complete
+    WHERE complete.symbol = assets.symbol AND complete.id <> assets.id AND complete.image <> ''
+  )`)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 func (s *Store) SaveFX(ctx context.Context, rates []FXRate) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -209,7 +284,7 @@ SELECT id, symbol, name, image, rank, price, market_cap, volume_24h, high_24h,
  low_24h, change_1h, change_24h, change_7d, last_updated, recorded_at, sparkline_7d
 FROM assets
 WHERE ? = '' OR name LIKE ? OR symbol LIKE ?
-ORDER BY CASE WHEN rank = 0 THEN 1 ELSE 0 END, rank, market_cap DESC
+ORDER BY CASE WHEN rank = 0 THEN 1 ELSE 0 END, rank, market_cap DESC, volume_24h DESC
 LIMIT ? OFFSET ?`, search, searchPattern, searchPattern, pageSize, (page-1)*pageSize)
 	if err != nil {
 		return nil, 0, err

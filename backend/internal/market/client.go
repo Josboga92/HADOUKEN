@@ -186,7 +186,7 @@ func (c *BinanceClient) Markets(ctx context.Context) ([]storage.Asset, error) {
 			Symbol:        strings.ToUpper(symbol),
 			Name:          symbol,
 			Image:         "",
-			Rank:          rank,
+			Rank:          0, // Binance no publica ranking por capitalización
 			Price:         lastPrice,
 			MarketCap:     0,
 			Volume24h:     volume24h,
