@@ -3,10 +3,15 @@
 Dashboard web de cotizaciones y métricas de mercado, con Angular en el frontend,
 Go en el backend y SQLite para eventos y series locales.
 
+## Diseño
+
+La interfaz sigue la guía [`DESIGN.md`](DESIGN.md) (dirección «Claro editorial»): tokens, tipografía,
+componentes base, formato de números y checklist para cada PR de UI. Es obligatoria para todo cambio visual.
+
 ## Stack
 
 - **Backend:** Go 1.24+, servidor HTTP REST, autenticación por cookie (bcrypt), almacenamiento SQLite
-- **Frontend:** Angular 22, SCSS, gráficos SVG, servicios HTTP con credenciales
+- **Frontend:** Angular 22 (zoneless), SCSS con tokens de diseño, fuentes Inter y Space Grotesk servidas localmente, gráficos SVG
 - **APIs de mercado:** CoinGecko (cripto, primario), Binance (cripto, respaldo automático), Frankfurter (tipos de cambio FX)
 
 ## Alcance y límites

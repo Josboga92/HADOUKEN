@@ -4,13 +4,27 @@ import { FormsModule } from '@angular/forms';
 import { forkJoin, Subscription } from 'rxjs';
 import { MarketService } from './market.service';
 import {
-  Asset,
-  Dashboard,
-  EventItem,
-  FXRate,
-  HistoryPoint,
-  PaginatedAssets,
-} from './models';
+  buildHeadline,
+  currencyName,
+  formatCompact,
+  formatCount,
+  formatLongDate,
+  formatNumber,
+  formatPercent,
+  formatPrice,
+  formatTime,
+  Headline,
+  linePath,
+  trendClass,
+} from './format';
+import { Asset, Dashboard, EventItem, FXRate, HistoryPoint } from './models';
+
+/** Unidad del conversor: cuántas unidades de ella equivalen a 1 USD. */
+interface ConverterUnit {
+  code: string;
+  label: string;
+  perUsd: number;
+}
 
 @Component({
   imports: [CommonModule, FormsModule],
@@ -36,6 +50,19 @@ export class App implements OnInit, OnDestroy {
   dashboard: Dashboard | null = null;
   selectedAsset: Asset | null = null;
   history: HistoryPoint[] = [];
+  /** Activos principales (página 1 sin búsqueda) para el conversor. */
+  topAssets: Asset[] = [];
+  convAmount = '1000';
+  convFrom = 'USD';
+  convTo = 'EUR';
+  readonly formatPrice = formatPrice;
+  readonly formatCompact = formatCompact;
+  readonly formatPercent = formatPercent;
+  readonly formatNumber = formatNumber;
+  readonly formatCount = formatCount;
+  readonly formatTime = formatTime;
+  readonly trendClass = trendClass;
+  readonly currencyName = currencyName;
   private pollHandle: number | undefined;
   private searchHandle: number | undefined;
   private activeRequest?: Subscription;
@@ -144,6 +171,9 @@ export class App implements OnInit, OnDestroy {
         this.fxRates = dashboard.fx;
         this.assets = assets.items;
         this.totalAssets = assets.total;
+        if (this.page === 1 && !this.search) {
+          this.topAssets = assets.items.slice(0, 10);
+        }
         this.events = events.items;
         if (!this.selectedAsset && this.assets.length > 0) {
           this.selectAsset(this.assets[0]);
@@ -206,30 +236,16 @@ export class App implements OnInit, OnDestroy {
     return this.selectedAsset?.sparkline_7d ?? [];
   }
 
-  get chartSource(): string {
-    return this.history.length > 1
-      ? 'Historial local · 24 horas'
-      : 'Tendencia del proveedor · 7 días';
+  get chartIsLocal(): boolean {
+    return this.history.length > 1;
   }
 
-  chartPath(values: number[]): string {
-    if (values.length < 2) {
-      return '';
-    }
-    const finite = values.filter((value) => Number.isFinite(value));
-    if (finite.length < 2) {
-      return '';
-    }
-    const min = Math.min(...finite);
-    const max = Math.max(...finite);
-    const range = max - min || Math.abs(max) * 0.000001 || 1;
-    return finite
-      .map((value, index) => {
-        const x = (index / (finite.length - 1)) * 1000;
-        const y = 210 - ((value - min) / range) * 170;
-        return `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`;
-      })
-      .join(' ');
+  get chartSource(): string {
+    return this.chartIsLocal ? 'Historial local · últimas 24 h' : 'Tendencia del proveedor · 7 días';
+  }
+
+  get chartAxis(): string[] {
+    return this.chartIsLocal ? ['Hace 24 h', 'Hace 12 h', 'Ahora'] : ['Hace 7 días', 'Hace 3 días', 'Ahora'];
   }
 
   get chartUp(): boolean {
@@ -237,53 +253,71 @@ export class App implements OnInit, OnDestroy {
     return values.length > 1 && values[values.length - 1] >= values[0];
   }
 
+  get chartPath(): string {
+    return linePath(this.chartValues, 1000, 240, 8);
+  }
+
+  sparkPath(asset: Asset): string {
+    return linePath(asset.sparkline_7d ?? [], 120, 32);
+  }
+
+  sparkUp(asset: Asset): boolean {
+    const values = asset.sparkline_7d ?? [];
+    return values.length < 2 || values[values.length - 1] >= values[0];
+  }
+
+  get headline(): Headline | null {
+    const asset = this.selectedAsset;
+    return asset ? buildHeadline(asset.name, asset.change_24h, asset.change_7d) : null;
+  }
+
   get todayLabel(): string {
-    return new Intl.DateTimeFormat('es-PY', {
-      weekday: 'long',
-      day: '2-digit',
-      month: 'long',
-      year: 'numeric',
-    })
-      .format(new Date())
-      .replace(' de ', ' ')
-      .replace(' de ', ' ')
-      .toUpperCase();
+    return formatLongDate();
+  }
+
+  get marketSource(): string {
+    return this.dashboard?.sync?.market_source || 'CoinGecko';
   }
 
   get lastPage(): number {
     return Math.max(1, Math.ceil(this.totalAssets / this.pageSize));
   }
 
-  formatPrice(value: number): string {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      maximumFractionDigits: value < 1 ? 6 : 2,
-    }).format(value);
+  /** Par destacado en la fila de cifras: el euro si está, si no el primero. */
+  get featuredRate(): FXRate | undefined {
+    return this.fxRates.find((rate) => rate.currency === 'EUR') ?? this.fxRates[0];
   }
 
-  formatCompact(value: number): string {
-    return new Intl.NumberFormat('en-US', {
-      notation: 'compact',
-      maximumFractionDigits: 2,
-      style: 'currency',
-      currency: 'USD',
-    }).format(value);
+  get fxDate(): string {
+    return this.fxRates[0]?.rate_date ?? '';
   }
 
-  formatPercent(value: number): string {
-    return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
-  }
-
-  formatTime(value?: string): string {
-    if (!value) {
-      return 'Esperando datos';
+  get converterUnits(): ConverterUnit[] {
+    const units: ConverterUnit[] = [{ code: 'USD', label: 'USD · Dólar', perUsd: 1 }];
+    for (const rate of this.fxRates) {
+      units.push({ code: rate.currency, label: `${rate.currency} · ${currencyName(rate.currency)}`, perUsd: rate.rate });
     }
-    return new Intl.DateTimeFormat('es-AR', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    }).format(new Date(value));
+    for (const asset of this.topAssets) {
+      if (asset.price > 0 && !units.some((unit) => unit.code === asset.symbol)) {
+        units.push({ code: asset.symbol, label: `${asset.symbol} · ${asset.name}`, perUsd: 1 / asset.price });
+      }
+    }
+    return units;
+  }
+
+  get converterResult(): string {
+    const amount = Number(this.convAmount.replace(/\./g, '').replace(',', '.'));
+    const units = this.converterUnits;
+    const from = units.find((unit) => unit.code === this.convFrom);
+    const to = units.find((unit) => unit.code === this.convTo);
+    if (!from || !to || !Number.isFinite(amount)) {
+      return '—';
+    }
+    return formatNumber((amount / from.perUsd) * to.perUsd);
+  }
+
+  swapConverter(): void {
+    [this.convFrom, this.convTo] = [this.convTo, this.convFrom];
   }
 
   trackAsset(_: number, asset: Asset): string {

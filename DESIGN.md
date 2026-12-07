@@ -1,0 +1,156 @@
+# Guía de diseño · Hadouken «Claro editorial»
+
+Esta guía es el estándar visual y de contenido del proyecto. Toda pantalla, componente o cambio de UI
+la sigue. Si algo no está cubierto acá, se decide con el mismo criterio y **se agrega a esta guía en el
+mismo PR**.
+
+Referencia visual aprobada: dirección **C · Claro editorial** del canvas de propuestas
+(<https://claude.ai/artifact/D8QpQsqdqKUXRuia6zWhsh>).
+
+---
+
+## 1. Principios
+
+1. **Claro antes que denso.** Fondo cálido y aireado, una idea por bloque, mucho espacio entre secciones.
+   Si una pantalla se siente llena, se quita algo antes de achicarlo.
+2. **El dato cuenta la historia.** El titular de la pantalla es una frase construida con datos reales
+   («Bitcoin sube 7,87 % hoy, pero sigue 22,6 % abajo en la semana»), no un rótulo genérico.
+3. **Un solo acento.** El azul cobalto marca la acción principal y el dato que importa. Nada más compite
+   con él: no hay degradados, sombras de color ni brillos.
+4. **Honesto con los datos.** Nunca se muestran números inventados ni de relleno. Si falta un dato, se dice
+   («Esperando la primera actualización») y se nombra la fuente de lo que sí se muestra.
+5. **Primero el celular.** Todo se diseña a 375 px y se expande. Áreas táctiles de 44 px como mínimo.
+
+## 2. Tokens
+
+Los tokens viven en [`frontend/src/styles/_tokens.scss`](frontend/src/styles/_tokens.scss) como variables CSS.
+**Prohibido escribir un color, tamaño de letra, radio o sombra literal en un componente:** siempre `var(--…)`.
+Si hace falta un valor nuevo, se agrega como token y se documenta acá.
+
+### Color
+
+| Token | Valor | Uso |
+| --- | --- | --- |
+| `--color-bg` | `#F7F7F4` | Fondo de la app |
+| `--color-surface` | `#FFFFFF` | Tarjetas, campos |
+| `--color-surface-muted` | `#F2F2EC` | Campos de solo lectura, fondos secundarios |
+| `--color-ink` | `#111418` | Texto principal, botón secundario relleno, tarjeta oscura |
+| `--color-ink-muted` | `#5C6169` | Texto secundario, rótulos, fechas (contraste 5,9:1 sobre `bg`) |
+| `--color-ink-inverse` | `#FFFFFF` | Texto sobre `ink` o `accent` |
+| `--color-ink-inverse-muted` | `#C9CCD1` | Texto secundario sobre la tarjeta oscura |
+| `--color-border` | `#E4E4DD` | Divisores y bordes de tarjeta |
+| `--color-border-strong` | `#D9D9D2` | Bordes de campos y botones secundarios |
+| `--color-accent` | `#2F5BFF` | Acción principal, enlaces, dato destacado, foco |
+| `--color-accent-soft` | `#E8EDFF` | Fondo de selección del acento |
+| `--color-up` / `--color-up-soft` | `#0B6B4C` / `#E3F4EC` | Variación positiva (texto / fondo de chip) |
+| `--color-down` / `--color-down-soft` | `#B3400D` / `#FBE9E1` | Variación negativa y errores |
+| `--color-warn` / `--color-warn-soft` | `#7A5200` / `#FBF1DC` | Avisos no bloqueantes |
+
+Reglas:
+
+- Subas y bajas **nunca se distinguen solo por color**: siempre llevan signo (`+` / `−`) y, en chips, el fondo
+  suave. Verde y naranja óxido además difieren en luminosidad.
+- El acento no se usa para variaciones de precio (eso es `up`/`down`).
+- Todo texto cumple 4,5:1 de contraste; los rótulos chicos grises usan `--color-ink-muted`, nunca más claro.
+
+### Tipografía
+
+| Rol | Familia | Tamaño / peso | Token |
+| --- | --- | --- | --- |
+| Titular de pantalla (`h1`) | Space Grotesk | `clamp(36px, 5.2vw, 64px)` / 600, interlineado 1,04, tracking −0,035em | `--text-display` |
+| Título de sección (`h2`) | Space Grotesk | 26 px / 600, tracking −0,02em | `--text-h2` |
+| Título de tarjeta (`h3`) | Space Grotesk | 20 px / 600 | `--text-h3` |
+| Marca «hadouken.» | Space Grotesk | 22 px / 700, punto en `accent` | `--text-wordmark` |
+| Cifra grande (KPI) | Space Grotesk | 30 px / 600 | `--text-figure` |
+| Navegación y filas de lista | Inter | 15 px / 500 | `--text-nav` |
+| Cuerpo | Inter | 16 px / 400–500, interlineado 1,5 | `--text-body` |
+| Secundario | Inter | 14 px | `--text-small` |
+| Rótulo / pie | Inter | 13 px | `--text-caption` |
+
+- Las fuentes se sirven desde la propia app (`@fontsource-variable/inter`, `@fontsource-variable/space-grotesk`).
+  **No** se cargan desde Google Fonts: la política de seguridad (CSP) del backend lo bloquea.
+- Todo número que se compara (precios, porcentajes, tablas) usa la clase `.num` (cifras tabulares).
+- Mayúsculas sostenidas: no. Los rótulos van en tipo oración.
+
+### Espacio, radios y movimiento
+
+- Escala de espacio (múltiplos de 4): `--space-1` 4 px · `--space-2` 8 · `--space-3` 12 · `--space-4` 16 ·
+  `--space-5` 20 · `--space-6` 24 · `--space-8` 32 · `--space-10` 40 · `--space-14` 56 · `--space-18` 72.
+- Ancho máximo de contenido: `--content-max` 1120 px, con 32 px de margen lateral (20 px en celular).
+- Radios: `--radius-sm` 10 px (iconos de activo) · `--radius-md` 14 px (campos) · `--radius-lg` 20 px
+  (tarjetas) · `--radius-pill` 999 px (botones y chips).
+- Sin sombras: la profundidad se marca con borde `--color-border` o con la tarjeta oscura.
+- Transiciones de 150 ms (`--ease`), solo en color, fondo y borde. Respetar `prefers-reduced-motion`.
+
+## 3. Componentes
+
+Las clases base viven en [`frontend/src/styles.scss`](frontend/src/styles.scss) y se reutilizan; un componente
+nuevo no redefine botones, campos ni tarjetas.
+
+| Clase | Qué es | Notas |
+| --- | --- | --- |
+| `.btn` + `.btn-primary` | Botón principal | Píldora 46 px, fondo `accent`, texto blanco. Uno por vista. |
+| `.btn` + `.btn-dark` | Botón fuerte secundario | Fondo `ink`; filtros activos. |
+| `.btn` + `.btn-ghost` | Botón secundario | Borde `border-strong`, fondo transparente. |
+| `.icon-btn` | Botón de solo icono | 44 × 44 px, siempre con `aria-label`. |
+| `.card` | Tarjeta | Fondo blanco, borde, `radius-lg`, padding 24 px. |
+| `.card-ink` | Tarjeta oscura | Fondo `ink`; máximo una por vista, para estado o acción destacada. |
+| `.field` | Campo con rótulo | `<label>` arriba (13 px, `ink-muted`) y control de 52 px, `radius-md`. |
+| `.chip-up` / `.chip-down` / `.chip-flat` | Variación | Píldora con fondo suave y texto de 14 px / 600. |
+| `.notice` (+ `-warn` / `-error`) | Aviso | Bloque con fondo suave, sin iconos de alarma. |
+| `.eyebrow` | Línea de contexto | 14 px `ink-muted` sobre un titular (fecha, actualización). |
+| `.num` | Cifras | Tabulares. |
+
+### Iconos
+
+- SVG en línea, trazo de 1,75 px, `stroke="currentColor"`, sin relleno, 20 px en botones y 22 px en la
+  navegación inferior. Los decorativos llevan `aria-hidden="true"`.
+- **Nunca emojis** como iconos ni en la interfaz.
+
+### Gráficos
+
+- Línea de 2,5 px sin relleno de área, color `up` o `down` según la tendencia del período mostrado.
+- Grilla horizontal de 1 px en `--color-border`; sin ejes verticales ni sombras.
+- Debajo del gráfico: rango del período y **fuente**. Mini-gráficos (sparklines) de 32 px de alto.
+
+## 4. Patrones de pantalla
+
+- **Estructura:** navegación superior (marca + secciones + usuario) → encabezado editorial (`eyebrow`, `h1`
+  con dato, fila de cifras) separado por un divisor → contenido en dos columnas: principal
+  (`flex: 999 1 560px`) y lateral (`flex: 1 1 320px`). En celular la lateral pasa abajo y aparece la
+  navegación inferior fija.
+- **Listas de activos:** filas de grilla (`2fr 1.4fr 1fr 1fr` en escritorio), con icono, nombre, símbolo y
+  capitalización, sparkline, precio y chip de 24 h. Toda la fila es un `<button>`; la seleccionada se marca
+  con fondo `accent-soft`.
+- **Estados:** vacío = frase que explica qué falta y qué va a pasar; carga = el mismo layout con
+  «Actualizando…»; error = `.notice-error` con el motivo en lenguaje llano.
+
+## 5. Contenido y formato
+
+- Español del Paraguay con voseo («Ingresá», «Buscá»). Frases cortas, sin signos de exclamación.
+- Números con formato `es-PY`: punto de miles y coma decimal (`$46.980,00`, `+7,87 %`). Entre el número y su unidad
+  (`%`, `M`, `mil M`, `billones`, `d`, `h`) va un **espacio duro** (`NBSP` de `format.ts` o `&nbsp;`) para que no se corten.
+- Todo formato sale de [`frontend/src/app/format.ts`](frontend/src/app/format.ts); no se usa `Intl` ni `toFixed` suelto en componentes.
+- Montos grandes: `M` = millones, `mil M` = miles de millones, `billones` = 10¹². Nunca `B` (en español
+  «billón» es 10¹² y genera confusión).
+- Fechas: «Domingo 6 de diciembre» y horas de 24 h (`23:23`).
+- Siempre se nombra la fuente del dato (CoinGecko, Binance, Frankfurter/BCE, BCP).
+- Pie fijo: «Datos informativos, no asesoramiento financiero».
+
+## 6. Accesibilidad
+
+- HTML semántico: `<button>`, `<a href>`, `<label>` + `<input>`; nunca `click` en un `<div>`.
+- Foco visible: anillo de 2 px en `--color-accent` con 2 px de separación (`:focus-visible`).
+- Un único `<h1>` por vista; la jerarquía de encabezados no salta niveles.
+- Áreas táctiles de 44 px como mínimo; textos de 13 px como mínimo.
+
+## 7. Checklist para cada PR de UI
+
+- [ ] Solo usa tokens (`var(--…)`): ningún color, radio, sombra o tamaño de letra literal.
+- [ ] Reutiliza las clases base (`.btn`, `.card`, `.field`, `.chip-*`, `.notice`) en vez de crear variantes.
+- [ ] Funciona a 375 px y a 1440 px; nada se corta ni desborda.
+- [ ] Números con `.num` y formato `es-PY`; variaciones con signo y chip.
+- [ ] Ningún emoji, degradado ni sombra; iconos SVG de trazo.
+- [ ] Muestra la fuente de los datos y estados vacíos/errores redactados.
+- [ ] Contraste ≥ 4,5:1 y foco visible en todo control.
+- [ ] Si se agregó un token o patrón, esta guía se actualizó en el mismo PR.

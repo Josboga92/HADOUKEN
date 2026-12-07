@@ -32,9 +32,9 @@ describe('App', () => {
       .flush({ error: 'No hay una sesión activa' }, { status: 401, statusText: 'Unauthorized' });
     await fixture.whenStable();
 
-    const button = fixture.nativeElement.querySelector('.login-button') as HTMLButtonElement;
+    const button = fixture.nativeElement.querySelector('.login-submit') as HTMLButtonElement;
     expect(button.disabled).toBe(false);
-    expect(button.textContent).toContain('Ingresar al dashboard');
+    expect(button.textContent).toContain('Ingresar al panel');
   });
 
   it('pasa al dashboard tras un login correcto sin interacción extra', async () => {
@@ -51,7 +51,7 @@ describe('App', () => {
     http.expectOne('/api/v1/login').flush({ username: 'JOS' });
     await fixture.whenStable();
 
-    expect(fixture.nativeElement.querySelector('.login-card')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.login-panel')).toBeNull();
     http.match(() => true);
   });
 });

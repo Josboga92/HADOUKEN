@@ -1,28 +1,24 @@
 {
-  "name": "Agente Hadoken",
-  "short_name": "Hadoken",
+  "name": "Hadouken",
+  "short_name": "Hadouken",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0a0e17",
-  "theme_color": "#0a0e17",
+  "background_color": "#F7F7F4",
+  "theme_color": "#F7F7F4",
   "orientation": "portrait",
-  "description": "Dashboard de cotizaciones y mercados globales",
+  "description": "Cripto, divisas y mercado, en claro.",
   "icons": [
     {
-      "src": "assets/icons/icon-192x192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any maskable"
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
     },
     {
-      "src": "assets/icons/icon-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    },
-    {
-      "src": "assets/icons/apple-touch-icon-180x180.png",
-      "sizes": "180x180",
-      "type": "image/png"
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
   ]
 }

@@ -1,0 +1,76 @@
+// Tokens de diseño · Hadouken «Claro editorial»
+// Fuente única de colores, tipografía, espacio, radios y movimiento.
+// Documentados en DESIGN.md: si agregás o cambiás uno, actualizá la guía en el mismo PR.
+
+:root {
+  color-scheme: light;
+
+  // Color
+  --color-bg: #f7f7f4;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f2f2ec;
+  --color-ink: #111418;
+  --color-ink-muted: #5c6169;
+  --color-ink-inverse: #ffffff;
+  --color-ink-inverse-muted: #c9ccd1;
+  --color-border: #e4e4dd;
+  --color-border-strong: #d9d9d2;
+  --color-accent: #2f5bff;
+  --color-accent-hover: #2349e0;
+  --color-accent-soft: #e8edff;
+  --color-up: #0b6b4c;
+  --color-up-soft: #e3f4ec;
+  --color-down: #b3400d;
+  --color-down-soft: #fbe9e1;
+  --color-warn: #7a5200;
+  --color-warn-soft: #fbf1dc;
+
+  // Tipografía
+  --font-display: 'Space Grotesk Variable', 'Space Grotesk', system-ui, sans-serif;
+  --font-body: 'Inter Variable', 'Inter', system-ui, sans-serif;
+  --text-display: clamp(36px, 5.2vw, 64px);
+  --text-wordmark: 22px;
+  --text-h2: 26px;
+  --text-h3: 20px;
+  --text-figure: 30px;
+  --text-nav: 15px;
+  --text-body: 16px;
+  --text-small: 14px;
+  --text-caption: 13px;
+  --leading-tight: 1.04;
+  --leading-body: 1.5;
+  --tracking-display: -0.035em;
+  --tracking-heading: -0.02em;
+
+  // Espacio (múltiplos de 4)
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-14: 56px;
+  --space-18: 72px;
+  --content-max: 1120px;
+  --gutter: 32px;
+
+  // Radios
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+
+  // Controles y movimiento
+  --control-h: 46px;
+  --field-h: 52px;
+  --touch-min: 44px;
+  --ease: 150ms ease;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --gutter: 20px;
+  }
+}
