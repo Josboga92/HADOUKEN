@@ -58,6 +58,18 @@
   margin-top: var(--space-2);
 }
 
+// Cabecera fija: barra global + navegación. Se esconde al bajar y vuelve al subir.
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  transition: transform var(--dur-base) var(--ease-out);
+
+  &.is-hidden {
+    transform: translateY(-100%);
+  }
+}
+
 // Barra global y navegación (blancas, a todo el ancho)
 .statsbar,
 .topnav {
@@ -108,11 +120,32 @@
   font-weight: 600;
 
   a {
+    position: relative;
+    padding: var(--space-2) 0;
     color: var(--color-ink);
+    transition: color var(--dur-fast) var(--ease-out);
+
+    // Subrayado que crece desde el centro en la sección actual
+    &::after {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      border-radius: var(--radius-pill);
+      background: var(--color-accent);
+      transform: scaleX(0);
+      transition: transform var(--dur-base) var(--ease-out);
+    }
 
     &:hover,
     &.is-current {
       color: var(--color-accent);
+    }
+
+    &.is-current::after {
+      transform: scaleX(1);
     }
   }
 }
@@ -236,6 +269,7 @@
 }
 
 .widget {
+  transition: border-color var(--dur-fast) var(--ease-out);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -423,6 +457,30 @@
   margin-bottom: var(--space-3);
 }
 
+// Destello suave al llegar a una sección desde la navegación
+.is-target {
+  animation: target-flash 1.2s var(--ease-out);
+}
+
+.widgets.is-target {
+  animation: none;
+
+  .widget {
+    animation: target-flash 1.2s var(--ease-out);
+  }
+}
+
+@keyframes target-flash {
+  0%,
+  35% {
+    box-shadow: 0 0 0 3px var(--color-accent-soft);
+  }
+
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
 .table-wrap {
   // relative: contiene los textos .visually-hidden (absolutos) de las columnas
   // desplazadas; sin esto ensanchan la página en el celular.
@@ -438,7 +496,20 @@
   border-collapse: collapse;
   font-size: var(--text-small);
 
+  tbody {
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+
+  &.is-switching tbody {
+    opacity: 0.45;
+  }
+
+  tbody tr:not(.detail-row) {
+    animation: row-in var(--dur-base) var(--ease-out) both;
+  }
+
   th {
+    background: var(--color-surface);
     padding: var(--space-3);
     border-bottom: 1px solid var(--color-border);
     text-align: right;
@@ -448,6 +519,7 @@
   }
 
   td {
+    transition: background-color var(--dur-fast) var(--ease-out);
     height: var(--row-h);
     padding: 0 var(--space-3);
     border-bottom: 1px solid var(--color-border);
@@ -552,10 +624,25 @@
   background: var(--color-surface-muted);
 }
 
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
 .detail {
+  animation: detail-in var(--dur-base) var(--ease-out);
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: var(--space-6);
+}
+
+@keyframes detail-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
 }
 
 .chart {
@@ -666,6 +753,56 @@
   padding-block: var(--space-6) var(--space-10);
 }
 
+// Con pantalla ancha la tabla entra entera: se recorta con clip (que no crea contenedor de
+// scroll) y el encabezado queda fijo bajo la cabecera, como en los sitios de mercado.
+@media (min-width: 1200px) {
+  .table-wrap {
+    overflow-x: clip;
+  }
+
+  .market-table th {
+    position: sticky;
+    top: var(--header-offset, 0px);
+    z-index: 2;
+    transition: top var(--dur-base) var(--ease-out);
+  }
+}
+
+// Botón flotante «Volver arriba»
+.to-top {
+  position: fixed;
+  right: var(--gutter);
+  bottom: var(--space-8);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--touch-min);
+  height: var(--touch-min);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-ink);
+  color: var(--color-ink-inverse);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(12px);
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-base) var(--ease-out);
+
+  &.is-visible {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+  }
+
+  svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+
 // Navegación inferior (celular)
 .bottomnav {
   display: none;
@@ -722,6 +859,10 @@
       flex: none;
       white-space: nowrap;
     }
+  }
+
+  .to-top {
+    bottom: calc(76px + env(safe-area-inset-bottom));
   }
 
   .market-table {
@@ -785,6 +926,11 @@
       font-size: var(--text-caption);
       font-weight: 500;
       cursor: pointer;
+      transition: color var(--dur-fast) var(--ease-out);
+
+      &.is-current {
+        color: var(--color-accent);
+      }
     }
 
     svg {

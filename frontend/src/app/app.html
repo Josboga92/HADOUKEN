@@ -58,7 +58,8 @@
     </section>
   </main>
 } @else {
-  <div class="shell">
+  <div class="shell" [style.--header-offset.px]="headerHidden ? 0 : headerHeight">
+    <header #siteHeader class="site-header" [class.is-hidden]="headerHidden">
     <div class="statsbar">
       <div class="statsbar-inner caption num">
         <span>Criptos: <b>{{ formatCount(dashboard?.summary?.assets ?? 0) }}</b></span>
@@ -76,9 +77,9 @@
       <div class="topnav-inner">
         <a class="wordmark" href="#mercado">hadouken<span class="wordmark-dot">.</span></a>
         <div class="topnav-links">
-          <a href="#mercado" class="is-current">Mercado</a>
-          <a href="#divisas">Divisas</a>
-          <a href="#convertir">Convertir</a>
+          @for (link of navLinks; track link.id) {
+            <a [href]="'#' + link.id" [class.is-current]="currentSection === link.id" [attr.aria-current]="currentSection === link.id ? 'location' : null" (click)="goTo(link.id, $event)">{{ link.label }}</a>
+          }
         </div>
         <label class="search">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
@@ -97,9 +98,10 @@
         </div>
       </div>
     </nav>
+    </header>
 
     <main class="page">
-      <header id="mercado" class="hero">
+      <section id="mercado" class="hero" data-spy>
         <div class="hero-text">
           <p class="eyebrow num">{{ todayLabel }}@if (dashboard?.summary?.updated_at) { · actualizado {{ formatTime(dashboard?.summary?.updated_at) }} }</p>
           <h1>
@@ -111,20 +113,20 @@
           </h1>
         </div>
         <div class="hero-pills">
-          <a class="pill" href="#convertir">
+          <a class="pill" href="#convertir" (click)="goTo('convertir', $event)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3"></path><path d="M20 16H7l3 3"></path></svg>
             Convertir
           </a>
-          <button class="pill" type="button" (click)="selectTab('favorites')">
+          <button class="pill" type="button" (click)="showFavorites()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"></path></svg>
             Mis favoritos
           </button>
-          <a class="pill" href="#divisas">
+          <a class="pill" href="#divisas" (click)="goTo('divisas', $event)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10"></path><path d="M10 20V4"></path><path d="M16 20v-7"></path><path d="M22 20H2"></path></svg>
             Divisas por dólar
           </a>
         </div>
-      </header>
+      </section>
 
       <div class="notices">
         @if (dashboardError) {
@@ -138,7 +140,7 @@
         }
       </div>
 
-      <section class="widgets" aria-label="Resumen del mercado">
+      <section id="resumen" class="widgets" aria-label="Resumen del mercado" data-spy>
         <article class="card widget" aria-labelledby="w-status">
           <h3 id="w-status">Estado del mercado</h3>
           <div class="gauge-row">
@@ -224,7 +226,7 @@
         </article>
       </section>
 
-      <section class="market" aria-labelledby="market-title">
+      <section id="cripto" class="market" aria-labelledby="market-title" data-spy>
         <div class="market-head">
           <h2 id="market-title" class="visually-hidden">Mercado cripto</h2>
           <div class="tabs" role="tablist" aria-label="Filtro del listado">
@@ -241,7 +243,7 @@
         </div>
 
         <div class="table-wrap">
-          <table class="market-table">
+          <table class="market-table" [class.is-switching]="switching">
             <thead>
               <tr>
                 <th class="col-star"><span class="visually-hidden">Favorito</span></th>
@@ -260,7 +262,7 @@
               @for (asset of assets; track trackAsset($index, asset)) {
                 <tr [class.is-open]="expandedId === asset.id">
                   <td class="col-star">
-                    <button type="button" class="star-btn" [class.is-on]="isFavorite(asset)" [attr.aria-pressed]="isFavorite(asset)" [attr.aria-label]="(isFavorite(asset) ? 'Quitar ' : 'Agregar ') + asset.name + ' de favoritos'" (click)="toggleFavorite(asset, $event)">
+                    <button type="button" class="star-btn" [class.is-on]="isFavorite(asset)" [attr.aria-pressed]="isFavorite(asset)" [attr.aria-label]="isFavorite(asset) ? 'Quitar ' + asset.name + ' de favoritos' : 'Agregar ' + asset.name + ' a favoritos'" (click)="toggleFavorite(asset, $event)">
                       <svg viewBox="0 0 24 24" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"></path></svg>
                     </button>
                   </td>
@@ -354,16 +356,20 @@
 
     <footer class="footer caption">Hadouken · Datos informativos, no asesoramiento financiero. Fuentes: {{ marketSource }}, Frankfurter (BCE), alternative.me.</footer>
 
+    <button type="button" class="to-top" [class.is-visible]="showToTop" (click)="scrollToTop()" aria-label="Volver arriba" [attr.tabindex]="showToTop ? 0 : -1">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"></path></svg>
+    </button>
+
     <nav class="bottomnav" aria-label="Secciones">
-      <a href="#mercado">
+      <a href="#cripto" [class.is-current]="currentSection === 'cripto' && tab !== 'favorites'" (click)="goTo('cripto', $event)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17 9 11l4 4 8-8"></path><path d="M15 7h6v6"></path></svg>
         Mercado
       </a>
-      <button type="button" (click)="selectTab('favorites')">
+      <button type="button" [class.is-current]="tab === 'favorites'" (click)="showFavorites()">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"></path></svg>
         Favoritos
       </button>
-      <a href="#divisas">
+      <a href="#divisas" [class.is-current]="currentSection === 'resumen'" (click)="goTo('divisas', $event)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16"></path><path d="m3 8 4-4 4 4"></path><path d="M17 20V4"></path><path d="m21 16-4 4-4-4"></path></svg>
         Divisas
       </a>

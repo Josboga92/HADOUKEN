@@ -80,6 +80,10 @@
   --tab-h: 36px;
   --row-h: 64px;
   --ease: 150ms ease;
+  // Movimiento: curva suave de salida y duraciones (referencia: 0,16–0,36 s en sitios de mercado)
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-fast: 160ms;
+  --dur-base: 300ms;
 }
 
 @media (max-width: 640px) {

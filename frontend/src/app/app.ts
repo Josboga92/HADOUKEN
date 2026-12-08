@@ -1,5 +1,6 @@
 import { CommonModule, NgTemplateOutlet } from '@angular/common';
 import {
+  AfterViewInit,
   ChangeDetectorRef,
   Component,
   ElementRef,
@@ -53,7 +54,7 @@ const TAB_SORT: Record<MarketTab, AssetSort> = {
   styleUrl: './app.scss',
   templateUrl: './app.html',
 })
-export class App implements OnInit, OnDestroy {
+export class App implements OnInit, AfterViewInit, OnDestroy {
   authenticated = false;
   loading = true;
   refreshing = false;
@@ -90,6 +91,19 @@ export class App implements OnInit, OnDestroy {
     { id: 'losers', label: 'Bajas' },
     { id: 'volume', label: 'Más volumen' },
   ];
+  /** Secciones de la navegación superior (scroll suave + sección actual marcada). */
+  readonly navLinks: { id: string; label: string }[] = [
+    { id: 'mercado', label: 'Inicio' },
+    { id: 'resumen', label: 'Resumen' },
+    { id: 'cripto', label: 'Cripto' },
+  ];
+  currentSection = 'mercado';
+  /** La barra superior se esconde al bajar y reaparece al subir (como en los sitios de mercado). */
+  headerHidden = false;
+  headerHeight = 108;
+  showToTop = false;
+  /** Atenúa la tabla mientras llega el listado de otra pestaña. */
+  switching = false;
   readonly formatPrice = formatPrice;
   readonly formatCompact = formatCompact;
   readonly formatPercent = formatPercent;
@@ -101,6 +115,25 @@ export class App implements OnInit, OnDestroy {
   readonly trendDirection = trendDirection;
   readonly currencyName = currencyName;
   @ViewChild('searchInput') private searchInput?: ElementRef<HTMLInputElement>;
+  @ViewChild('siteHeader') private set siteHeader(ref: ElementRef<HTMLElement> | undefined) {
+    this.headerObserver?.disconnect();
+    if (!ref || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    this.headerObserver = new ResizeObserver(() => {
+      const height = Math.round(ref.nativeElement.offsetHeight);
+      if (height && height !== this.headerHeight) {
+        this.headerHeight = height;
+        this.render();
+      }
+    });
+    this.headerObserver.observe(ref.nativeElement);
+  }
+  private headerObserver?: ResizeObserver;
+  private spyObserver?: IntersectionObserver;
+  private lastScrollY = 0;
+  private scrollFrame = 0;
+  private flashHandle: number | undefined;
   private pollHandle: number | undefined;
   private searchHandle: number | undefined;
   private activeRequest?: Subscription;
@@ -137,7 +170,14 @@ export class App implements OnInit, OnDestroy {
     });
   }
 
+  ngAfterViewInit(): void {
+    this.lastScrollY = window.scrollY;
+  }
+
   ngOnDestroy(): void {
+    this.headerObserver?.disconnect();
+    this.spyObserver?.disconnect();
+    cancelAnimationFrame(this.scrollFrame);
     if (this.pollHandle !== undefined) {
       window.clearInterval(this.pollHandle);
     }
@@ -145,6 +185,99 @@ export class App implements OnInit, OnDestroy {
       window.clearTimeout(this.searchHandle);
     }
     this.activeRequest?.unsubscribe();
+  }
+
+  private get reducedMotion(): boolean {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  @HostListener('window:scroll')
+  onScroll(): void {
+    if (this.scrollFrame) {
+      return;
+    }
+    this.scrollFrame = requestAnimationFrame(() => {
+      this.scrollFrame = 0;
+      const y = window.scrollY;
+      const delta = y - this.lastScrollY;
+      let hidden = this.headerHidden;
+      if (y < this.headerHeight) {
+        hidden = false;
+      } else if (delta > 6) {
+        hidden = true;
+      } else if (delta < -6) {
+        hidden = false;
+      }
+      if (Math.abs(delta) > 6 || y < this.headerHeight) {
+        this.lastScrollY = y;
+      }
+      const toTop = y > 700;
+      if (hidden !== this.headerHidden || toTop !== this.showToTop) {
+        this.headerHidden = hidden;
+        this.showToTop = toTop;
+        this.render();
+      }
+    });
+  }
+
+  /**
+   * Desplazamiento suave hacia una sección. Si se va hacia arriba la barra reaparece,
+   * así que se deja su alto de margen; hacia abajo se esconde y alcanza un margen chico.
+   */
+  goTo(id: string, event?: Event): void {
+    const target = document.getElementById(id);
+    if (!target) {
+      return;
+    }
+    event?.preventDefault();
+    const top = target.getBoundingClientRect().top + window.scrollY;
+    const goingUp = top < window.scrollY;
+    const offset = goingUp ? this.headerHeight + 16 : 16;
+    window.scrollTo({ top: Math.max(0, top - offset), behavior: this.reducedMotion ? 'auto' : 'smooth' });
+    history.replaceState(null, '', `#${id}`);
+    this.currentSection = this.navLinks.some((link) => link.id === id) ? id : this.currentSection;
+    target.classList.remove('is-target');
+    void target.offsetWidth;
+    target.classList.add('is-target');
+    if (this.flashHandle !== undefined) {
+      window.clearTimeout(this.flashHandle);
+    }
+    this.flashHandle = window.setTimeout(() => target.classList.remove('is-target'), 1400);
+  }
+
+  scrollToTop(): void {
+    window.scrollTo({ top: 0, behavior: this.reducedMotion ? 'auto' : 'smooth' });
+  }
+
+  showFavorites(): void {
+    this.selectTab('favorites');
+    this.goTo('cripto');
+  }
+
+  /** Marca en la navegación la sección que ocupa el centro de la pantalla. */
+  private watchSections(): void {
+    if (typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const sections = Array.from(document.querySelectorAll<HTMLElement>('[data-spy]'));
+    if (sections.length === 0 || (this.spyObserver && sections.every((el) => el.dataset['spyOn'] === '1'))) {
+      return;
+    }
+    this.spyObserver?.disconnect();
+    this.spyObserver = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.filter((entry) => entry.isIntersecting);
+        if (visible.length > 0 && visible[0].target.id !== this.currentSection) {
+          this.currentSection = visible[0].target.id;
+          this.render();
+        }
+      },
+      { rootMargin: '-35% 0px -60% 0px' },
+    );
+    for (const section of sections) {
+      section.dataset['spyOn'] = '1';
+      this.spyObserver.observe(section);
+    }
   }
 
   /** Atajo «/» para ir al buscador, como en los sitios de mercado. */
@@ -221,6 +354,10 @@ export class App implements OnInit, OnDestroy {
     this.favoriteIds = new Set();
     this.expandedId = null;
     this.history = [];
+    this.spyObserver?.disconnect();
+    this.spyObserver = undefined;
+    this.headerHidden = false;
+    this.showToTop = false;
     if (this.pollHandle !== undefined) {
       window.clearInterval(this.pollHandle);
       this.pollHandle = undefined;
@@ -262,11 +399,14 @@ export class App implements OnInit, OnDestroy {
         }
         this.events = events.items;
         this.refreshing = false;
+        this.switching = false;
         this.loading = false;
         this.render();
+        window.setTimeout(() => this.watchSections());
       },
       error: (error: { status?: number }) => {
         this.refreshing = false;
+        this.switching = false;
         this.loading = false;
         if (error.status === 401) {
           this.closeDashboard();
@@ -285,6 +425,7 @@ export class App implements OnInit, OnDestroy {
     this.tab = tab;
     this.page = 1;
     this.expandedId = null;
+    this.switching = true;
     this.activeRequest?.unsubscribe();
     this.refreshing = false;
     this.refresh();

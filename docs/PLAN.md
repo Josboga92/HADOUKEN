@@ -1,0 +1,194 @@
+# Plan de infraestructura, datos y dependencias · Hadouken
+
+Actualizado: 8 de diciembre de 2026 · rama `ken`
+
+**En una frase:** pasar de un panel privado que duerme en el plan gratuito de Render a un servicio
+siempre encendido con Postgres gestionado, cuentas propias con Google y Facebook, y cotizaciones
+del guaraní con fuente oficial (BCP) más las pizarras de las casas de cambio.
+
+## 1. Decisiones que necesitamos de vos
+
+| # | Decisión | Recomendación | Costo estimado |
+| --- | --- | --- | --- |
+| 1 | Plan del servicio web en Render | **Starter** (no se duerme; hoy el gratuito se apaga a los 15 min sin tráfico y deja de sincronizar) | ≈ US$ 7/mes (confirmar en render.com/pricing) |
+| 2 | Base de datos | **Postgres gestionado en Neon** (empieza gratis: 1 GB y 100 h de cómputo por mes; después pago por uso) | US$ 0 al inicio |
+| 3 | Login social | **Google y Facebook** con nuestras cuentas de desarrollador (ver § 5) | US$ 0 |
+| 4 | Correo transaccional | **Resend** (3.000 correos/mes gratis, 100 por día) | US$ 0 al inicio |
+| 5 | Dominio propio | Necesario para correo, Facebook y verificación de Google | ≈ US$ 10–40/año según dominio |
+
+Con 1 y 2 resueltos se puede activar `ALLOW_SIGNUP=true` en producción.
+
+## 2. Infraestructura
+
+### Hoy
+
+- Un solo contenedor Docker en Render (plan gratuito): Go sirve la API, el frontend compilado y corre
+  las sincronizaciones en segundo plano.
+- SQLite en el disco del contenedor: **se pierde en cada deploy** y el servicio se duerme sin tráfico,
+  así que no hay historial ni sincronización continua.
+
+### Opciones evaluadas
+
+| Opción | Pros | Contras |
+| --- | --- | --- |
+| A. Render Starter + disco persistente + SQLite | Mínimo cambio de código; disco a US$ 0,25/GB-mes | Con disco **no hay deploys sin corte** y el servicio queda limitado a una instancia; backups a cargo nuestro |
+| **B. Render Starter + Neon Postgres (recomendada)** | Deploys sin corte, backups y ramas de base para pruebas, escala a más instancias; free tier generoso | Migrar el almacenamiento de SQLite a Postgres (una tanda de trabajo) |
+| C. Render Starter + Render Postgres | Todo en un proveedor | La base gratuita de Render vence a los 30 días; el plan pago tiene costo fijo desde el día uno |
+| D. Supabase Postgres | Incluye auth y almacenamiento | El plan gratuito pausa el proyecto tras una semana con poca actividad; 500 MB |
+
+### Estructura del servicio (opción B)
+
+```
+                 ┌──────────────── Render (Starter, Docker) ────────────────┐
+ navegador ──▶   │  Go: API REST + estáticos Angular                         │
+                 │   ├─ auth: sesiones en Postgres, Google, Facebook, correo │
+                 │   ├─ API: mercado, divisas, favoritos, alertas, cartera   │
+                 │   └─ workers (goroutines con lock en Postgres):           │
+                 │        mercado (60 s) · BCP (diario) · casas (10 min)     │
+                 │        indicadores (1 h) · alertas · limpieza             │
+                 └──────────────┬───────────────────────────────────────────┘
+                                │ DATABASE_URL (TLS)
+                         Neon Postgres (rama main + rama preview)
+```
+
+- **Un solo binario** sigue siendo lo correcto para nuestro tamaño. Los workers usan un *advisory lock*
+  de Postgres para que, si un día corren dos instancias, solo una sincronice.
+- **Sesiones en la base** (hoy viven en memoria y se pierden al reiniciar).
+- **Migraciones versionadas** embebidas en el binario (`goose` o propias), corridas al arrancar.
+- **Desarrollo local:** Postgres en Docker (`docker compose up db`) o una rama de Neon por desarrollador.
+- **Observabilidad:** logs estructurados (`log/slog`), `/healthz` con estado de cada worker y alertas de
+  Render por caída.
+
+## 3. Base de datos (esquema propuesto)
+
+| Tabla | Contenido | Retención |
+| --- | --- | --- |
+| `users` | correo, hash de contraseña (opcional), nombre, verificado | — |
+| `identities` | proveedor (`google`, `facebook`, `password`), id del proveedor, usuario | — |
+| `sessions` | token hasheado, usuario, vencimiento, agente | 30 días |
+| `favorites` | usuario, activo | — |
+| `alerts` | usuario, activo o moneda, condición, valor, canal, activa | — |
+| `alert_events` | disparos de alertas y su envío | 90 días |
+| `assets` | último dato por activo (como hoy) | — |
+| `price_history` | serie por activo: 1 punto/min las últimas 24 h, 1/hora hasta 90 días, 1/día después | escalonada |
+| `fx_rates` | proveedor (`BCP`, `ECB`), base, moneda, tasa, fecha | completa (diaria) |
+| `exchange_quotes` | casa, sucursal, moneda, compra, venta, hora del dato, fuente (`dolarpy`, `volpe`) | 1 año |
+| `indicators` | miedo y codicia, dominancia, por fecha | completa |
+| `portfolio_tx` | usuario, activo, compra/venta, cantidad, precio, fecha | — |
+| `events` | registro del sistema | 30 días |
+
+## 4. Dependencias por funcionalidad
+
+Estado: **verificado** = lo consultamos en vivo el 7/12/2026; **documentado** = según la documentación
+oficial; **a confirmar** = dato de terceros o sin acceso.
+
+### Guaraní y divisas
+
+| Proveedor | Qué da | Acceso | Estado | Uso propuesto |
+| --- | --- | --- | --- | --- |
+| **Frankfurter v2, proveedor BCP** (`api.frankfurter.dev/v2/rates?providers=BCP`) | Tipo de cambio referencial del BCP para 26 monedas (USD, ARS, BRL, EUR, UYU, CLP…) e **histórico diario desde 2001** | Público, sin clave | Verificado: USD→PYG 6.312,61 al 4/12 | **Fuente oficial principal** del guaraní, gráficos históricos y conversor |
+| **DolarPy** (`dolar.melizeche.com/api/1.0/`) | Compra y venta del dólar en 11 casas y bancos (Chaco, Maxi, Alberdi, Bonanza, Continental, Familiar, GNB, La Moneda, Mundial, MyD), BCP y DNIT (ex SET) | Público, sin clave; código Apache-2.0 | Verificado | Pizarra de casas para el dólar y referencia DNIT |
+| **Cotizaciones Volpe** (`cotizaciones.volpe.com.py/api/exchange/{moneda}`) | Compra y venta **por sucursal** (con dirección, teléfono, horario y coordenadas) en 25 monedas; actualiza cada 10 min | Público, sin clave; código MIT | Verificado | Casas para monedas distintas del dólar y **mapa de sucursales** |
+| **CriptoYa** (`criptoya.com/api/usdt/pyg/…`) | USDT y BTC en guaraníes por exchange P2P (Binance, OKX, Bybit, El Dorado…) | Público | Verificado | «Dólar cripto» en guaraníes |
+| Frankfurter v1 (BCE) | 30+ monedas contra el euro | Público | Verificado (lo usamos hoy) | Respaldo para monedas que el BCP no publica |
+| ComparaCambios, DolarApi (Paraguay) | — | — | No respondieron | Descartados por ahora |
+
+Las fuentes comunitarias (DolarPy, Volpe) leen las páginas de cada casa: guardamos cada dato con su hora
+y su fuente, mostramos «dato viejo» si pasan 3 h y usamos la otra fuente como respaldo. Antes de un uso
+comercial conviene escribirles a los autores.
+
+### Mercado cripto
+
+| Proveedor | Qué da | Acceso y límites | Estado | Uso |
+| --- | --- | --- | --- | --- |
+| **CoinGecko** | Precios, capitalización, sparklines, histórico (`market_chart`, `ohlc`), datos globales | Demo gratis: 10.000 créditos/mes y 100 llamadas/min, con atribución; Basic US$ 35/mes | Documentado (hoy usamos la API pública sin clave) | Fuente principal. Con 1 página cada 60 s gastamos ≈ 43.000 llamadas/mes: **hace falta Basic o bajar la frecuencia a 5 min** |
+| Binance | Precios por ticker | Público | Verificado (respaldo actual) | Respaldo |
+| alternative.me | Miedo y codicia | Público, atribución | Verificado (integrado) | Widget |
+
+### Cuentas, avisos y contenido
+
+| Necesidad | Proveedor | Acceso y límites | Estado |
+| --- | --- | --- | --- |
+| Login con Google | Google Identity (OAuth 2.0 / OpenID Connect) | Gratis. Con los alcances `openid email profile` no hace falta verificación completa; mostrar nombre y logo pide verificación de marca (2–3 días hábiles) | Documentado |
+| Login con Facebook | Facebook Login (Meta for Developers) | Gratis. `email` y `public_profile` no requieren revisión; sí piden URL de política de privacidad y una URL o callback de **borrado de datos** | Documentado |
+| Correo (verificación, recuperación, alertas) | **Resend** | 3.000/mes gratis (100/día); Pro US$ 20/mes por 50.000 | Documentado (terceros coinciden) |
+| Notificaciones web | Web Push (claves VAPID, service worker) | Gratis, sin proveedor | Estándar |
+| Alertas por Telegram | Telegram Bot API | Gratis | Estándar |
+| Alertas por WhatsApp | WhatsApp Business Platform (Meta) | Pago por plantilla; tarifa de Paraguay a confirmar en la tabla de Meta | A confirmar |
+| Noticias cripto | CryptoPanic API | Plan gratuito con token, 5 req/s; una modalidad pide «Powered by CryptoPanic» | A confirmar |
+| Noticias locales | RSS de medios (solo titular y enlace) | Gratis; revisar términos de cada medio | A investigar |
+
+### Legal
+
+- **Ley 7593/2025 de Protección de Datos Personales:** promulgada el 27/11/2025, entra en vigencia a fines
+  de 2027 (falta reglamentación). Igual conviene cumplirla desde el inicio: política de privacidad, términos,
+  consentimiento, exportar y borrar datos.
+- Facebook exige la política de privacidad y el borrado de datos **antes** de abrir el login al público.
+- Aviso permanente: «Datos informativos, no asesoramiento financiero».
+
+## 5. Login con Google y Facebook
+
+**Flujo (en el servidor, sin SDKs en el navegador):**
+
+1. El botón lleva a `GET /api/v1/auth/{google|facebook}/start`.
+2. El backend genera `state` (anti-CSRF) y, para Google, `code_verifier` (PKCE). Los guarda en una cookie
+   firmada de 10 minutos y redirige al proveedor.
+3. El proveedor vuelve a `GET /api/v1/auth/{proveedor}/callback?code=…&state=…`.
+4. El backend valida `state`, canjea el `code` por tokens y lee la identidad:
+   - Google: valida el `id_token` (firma, `aud`, `iss`, vencimiento) y usa `sub`, `email` y `email_verified`.
+   - Facebook: `GET /me?fields=id,name,email` con el token de acceso.
+5. Busca `identities(proveedor, id)`. Si no existe y el correo coincide con una cuenta con correo
+   **verificado**, vincula; si no, crea la cuenta. Inicia la sesión con la misma cookie de hoy.
+
+**Lo que hay que crear (con tus cuentas):**
+
+- Google Cloud: un proyecto, la pantalla de consentimiento (nombre, logo, dominio, URL de privacidad)
+  y un cliente OAuth web con la URI de redirección `https://<dominio>/api/v1/auth/google/callback`.
+- Meta for Developers: una app con el caso de uso «Facebook Login», la URL de privacidad, la URL de
+  borrado de datos y la redirección `https://<dominio>/api/v1/auth/facebook/callback`; pasar la app a
+  modo «Activo».
+- Variables nuevas: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`,
+  `PUBLIC_BASE_URL`. Sin ellas los botones no aparecen.
+- Páginas nuevas en la web: `/privacidad`, `/terminos` y `/borrar-datos`.
+
+## 6. Experiencia «smooth» (referencia: CoinMarketCap)
+
+Lo que observamos en su sitio y adoptamos:
+
+- La barra de navegación se esconde al bajar y reaparece al subir (transición de 0,3 s).
+- El encabezado de la tabla queda fijo al desplazarse.
+- Aparece un botón flotante «Volver arriba».
+- Los cambios de color al pasar el mouse duran entre 0,16 y 0,36 s.
+
+Además: desplazamiento suave al tocar un menú, la sección actual marcada en la navegación, transición
+al cambiar de pestaña y al abrir el detalle de un activo. Todo se apaga con `prefers-reduced-motion`.
+
+## 7. Hoja de ruta
+
+| Fase | Contenido | Depende de |
+| --- | --- | --- |
+| 1 · Hecho | Diseño «Claro mercado», favoritos, cuentas con correo, miedo y codicia | — |
+| 2 · En curso | Desplazamiento suave y animaciones; guaraní oficial (BCP) y casas de cambio | — |
+| 3 | Migración a Postgres, sesiones en base, deploy en Render Starter + Neon | Decisiones 1 y 2 |
+| 4 | Login con Google y Facebook; páginas legales; correo de verificación y recuperación | 3, decisiones 3, 4 y 5 |
+| 5 | Historial y gráficos por rango (CoinGecko `market_chart`), precios en ₲ | 3 (y plan CoinGecko) |
+| 6 | Alertas (correo y Web Push; luego Telegram y WhatsApp) | 3, 4 |
+| 7 | Cartera, noticias, mapa de casas de cambio | 3, 5 |
+
+## Fuentes
+
+- Frankfurter: <https://api.frankfurter.dev/v2/providers>
+- DolarPy: <https://github.com/melizeche/dolarpy> · Volpe: <https://github.com/aVolpe/cotizacion>
+- CriptoYa: <https://criptoya.com/api>
+- CoinGecko, planes: <https://www.coingecko.com/en/api/pricing>
+- Render: <https://render.com/docs/free>, <https://render.com/docs/disks>,
+  <https://render.com/changelog/free-postgresql-instances-now-expire-after-30-days-previously-90>
+- Neon, plan gratuito: <https://neon.com/faqs/free-plan-limits-and-quotas> · Supabase, pausa:
+  <https://supabase.com/docs/guides/platform/free-project-pausing>
+- Google, verificación: <https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification>,
+  <https://developers.google.com/identity/verification/authentication-verification>
+- Facebook Login: <https://developers.facebook.com/docs/facebook-login/overview>,
+  <https://developers.facebook.com/docs/development/create-an-app/app-dashboard/data-deletion-callback>
+- Resend: <https://resend.com/pricing> · CryptoPanic: <https://cryptopanic.com/developers/api/about>
+- WhatsApp: <https://developers.facebook.com/docs/whatsapp/pricing>
+- Ley 7593/2025: <https://www.bacn.gov.py/leyes-paraguayas/12924/ley-n-7593-de-proteccion-de-datos-personales-en-la-republica-del-paraguay>

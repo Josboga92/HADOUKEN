@@ -89,7 +89,16 @@ Reglas:
   (tarjetas y tabla) · `--radius-pill` 999 px (botones, píldoras y chips).
 - Alturas: `--tab-h` 36 px (pestañas y píldoras) · `--row-h` 64 px (filas de la tabla de mercado).
 - Sin sombras: la profundidad se marca con borde `--color-border` o con la tarjeta oscura.
-- Transiciones de 150 ms (`--ease`), solo en color, fondo y borde. Respetar `prefers-reduced-motion`.
+- Sin sombras de profundidad. La única excepción es el anillo temporal de 3 px en `--color-accent-soft` que
+  marca la sección de destino tras navegar (`.is-target`, 1,2 s), con el mismo criterio que el anillo de foco.
+
+### Movimiento
+
+- Microinteracciones (color, fondo, borde): `--ease` (150 ms).
+- Desplazamientos y apariciones: `--dur-fast` 160 ms o `--dur-base` 300 ms con la curva `--ease-out`.
+  Solo se animan `transform` y `opacity` (nunca `top`, `height` ni `width`, salvo el `top` del encabezado fijo).
+- Todo movimiento queda detrás de `prefers-reduced-motion: no-preference`; con movimiento reducido los
+  saltos son instantáneos y no hay animaciones de entrada.
 
 ## 3. Componentes
 
@@ -138,6 +147,11 @@ nuevo no redefine botones, campos ni tarjetas.
   precio, 1 h, 24 h, 7 d (`.trend`), capitalización, volumen y sparkline de 7 días. El detalle se abre como
   fila extra con gráfico y rango de 24 h. En celular quedan estrella, nombre y precio con la variación de
   24 h debajo; nada desborda los 375 px (los textos ocultos viven dentro de un contenedor `position: relative`).
+- **Navegación y scroll** (como los sitios de mercado): los enlaces del menú llevan a su sección con
+  scroll suave, dejan la sección marcada (`.is-current`, subrayado en `accent`) y actualizan la URL (`#cripto`)
+  sin recargar. La cabecera (barra global + navegación) es fija: se esconde al bajar y vuelve al subir.
+  Con 1200 px o más el encabezado de la tabla queda fijo debajo de ella. Pasados 700 px aparece el botón
+  «Volver arriba». Al cambiar de pestaña la tabla baja su opacidad mientras carga, en vez de vaciarse.
 - **Subas y bajas** se calculan dentro del top 100 por capitalización, para no mostrar activos sin liquidez.
 - **Estados:** vacío = frase que explica qué falta y qué va a pasar; carga = el mismo layout con
   «Actualizando…»; error = `.notice-error` con el motivo en lenguaje llano.
