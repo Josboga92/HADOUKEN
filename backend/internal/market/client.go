@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -231,7 +232,7 @@ func (c *FrankfurterClient) Latest(ctx context.Context) ([]storage.FXRate, error
 	}
 	query := endpoint.Query()
 	query.Set("from", "USD")
-	query.Set("to", "EUR,GBP,JPY,CHF,CAD,AUD")
+	query.Set("to", "EUR,BRL,GBP,JPY,CHF,CAD,AUD")
 	endpoint.RawQuery = query.Encode()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
 	if err != nil {
@@ -271,4 +272,82 @@ func (c *FrankfurterClient) Latest(ctx context.Context) ([]storage.FXRate, error
 		return nil, fmt.Errorf("Frankfurter devolvió cotizaciones incompletas")
 	}
 	return rates, nil
+}
+
+// FearGreedClient consulta el índice de miedo y codicia de alternative.me
+// (gratuito, pide atribución visible).
+type FearGreedClient struct {
+	baseURL string
+	client  *http.Client
+}
+
+type FearGreed struct {
+	Value          int       `json:"value"`
+	Classification string    `json:"classification"`
+	Label          string    `json:"label"`
+	Source         string    `json:"source"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+func NewFearGreedClient(baseURL string) *FearGreedClient {
+	return &FearGreedClient{
+		baseURL: strings.TrimRight(baseURL, "/"),
+		client:  &http.Client{Timeout: 15 * time.Second},
+	}
+}
+
+var fearGreedLabels = map[string]string{
+	"Extreme Fear":  "Miedo extremo",
+	"Fear":          "Miedo",
+	"Neutral":       "Neutral",
+	"Greed":         "Codicia",
+	"Extreme Greed": "Codicia extrema",
+}
+
+func (c *FearGreedClient) Latest(ctx context.Context) (FearGreed, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/fng/?limit=1", nil)
+	if err != nil {
+		return FearGreed{}, fmt.Errorf("crear solicitud de miedo y codicia: %w", err)
+	}
+	request.Header.Set("Accept", "application/json")
+	response, err := c.client.Do(request)
+	if err != nil {
+		return FearGreed{}, fmt.Errorf("consultar miedo y codicia: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return FearGreed{}, fmt.Errorf("alternative.me respondió HTTP %d", response.StatusCode)
+	}
+	var data struct {
+		Data []struct {
+			Value          string `json:"value"`
+			Classification string `json:"value_classification"`
+			Timestamp      string `json:"timestamp"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 64*1024)).Decode(&data); err != nil {
+		return FearGreed{}, fmt.Errorf("decodificar miedo y codicia: %w", err)
+	}
+	if len(data.Data) == 0 {
+		return FearGreed{}, fmt.Errorf("alternative.me devolvió una respuesta vacía")
+	}
+	item := data.Data[0]
+	value, err := strconv.Atoi(item.Value)
+	if err != nil || value < 0 || value > 100 {
+		return FearGreed{}, fmt.Errorf("valor de miedo y codicia inválido")
+	}
+	result := FearGreed{
+		Value:          value,
+		Classification: item.Classification,
+		Label:          fearGreedLabels[item.Classification],
+		Source:         "alternative.me",
+		UpdatedAt:      time.Now().UTC(),
+	}
+	if result.Label == "" {
+		result.Label = item.Classification
+	}
+	if seconds, err := strconv.ParseInt(item.Timestamp, 10, 64); err == nil {
+		result.UpdatedAt = time.Unix(seconds, 0).UTC()
+	}
+	return result, nil
 }

@@ -20,6 +20,7 @@ type Status struct {
 	MarketSource        string     `json:"market_source,omitempty"`
 	FXLastSuccess       *time.Time `json:"fx_last_success,omitempty"`
 	FXError             string     `json:"fx_error,omitempty"`
+	FearGreed           *FearGreed `json:"fear_greed,omitempty"`
 	RefreshSeconds      int        `json:"refresh_seconds"`
 }
 
@@ -29,6 +30,7 @@ type Syncer struct {
 	coinGecko   *CoinGeckoClient
 	binance     *BinanceClient
 	frankfurter *FrankfurterClient
+	fearGreed   *FearGreedClient
 	mu          sync.RWMutex
 	status      Status
 }
@@ -44,6 +46,7 @@ func NewSyncer(store *storage.Store, cfg config.Config) *Syncer {
 		coinGecko:   NewCoinGeckoClient(baseURL, cfg.CoinGeckoAPIKey),
 		binance:     NewBinanceClient("https://api.binance.com"),
 		frankfurter: NewFrankfurterClient(cfg.FrankfurterAPIBase),
+		fearGreed:   NewFearGreedClient(cfg.FearGreedAPIBase),
 		status: Status{
 			CoinGeckoConfigured: true,
 			RefreshSeconds:      int(cfg.MarketRefresh.Seconds()),
@@ -67,11 +70,14 @@ func (s *Syncer) Start(ctx context.Context) {
 	marketTicker := time.NewTicker(s.cfg.MarketRefresh)
 	fxTicker := time.NewTicker(24 * time.Hour)
 	cleanupTicker := time.NewTicker(24 * time.Hour)
+	indicatorTicker := time.NewTicker(time.Hour)
 	go func() {
 		// La primera sincronización corre en segundo plano para que el servidor
 		// HTTP (y el health check) respondan de inmediato al arrancar.
 		s.syncFX(ctx)
+		s.syncFearGreed(ctx)
 		s.syncMarkets(ctx)
+		defer indicatorTicker.Stop()
 		defer marketTicker.Stop()
 		defer fxTicker.Stop()
 		defer cleanupTicker.Stop()
@@ -83,6 +89,8 @@ func (s *Syncer) Start(ctx context.Context) {
 				s.syncMarkets(ctx)
 			case <-fxTicker.C:
 				s.syncFX(ctx)
+			case <-indicatorTicker.C:
+				s.syncFearGreed(ctx)
 			case <-cleanupTicker.C:
 				if err := s.store.CleanupHistory(ctx, time.Now().Add(-s.cfg.HistoryRetention)); err != nil {
 					_ = s.store.Log(ctx, "error", "history_cleanup_failed", "No se pudo limpiar el historial local")
@@ -107,6 +115,11 @@ func (s *Syncer) syncMarkets(parent context.Context) {
 		source = "CoinGecko Pro"
 	}
 	total, complete, err := s.fetchMarketPages(ctx, now)
+	if err == nil && total > 0 {
+		if clearErr := s.store.ClearStaleRanks(ctx, now); clearErr != nil {
+			_ = s.store.Log(ctx, "warning", "rank_cleanup_failed", "No se pudieron depurar rankings viejos")
+		}
+	}
 	if err != nil && total > 0 {
 		// Algunas páginas se guardaron antes del error (típicamente HTTP 429):
 		// se conserva lo obtenido en vez de mezclarlo con otra fuente.
@@ -203,4 +216,17 @@ func (s *Syncer) syncFX(parent context.Context) {
 	s.status.FXError = ""
 	s.mu.Unlock()
 	_ = s.store.Log(ctx, "info", "fx_sync_completed", fmt.Sprintf("Tipos de cambio diarios actualizados para %d monedas", len(response)))
+}
+
+func (s *Syncer) syncFearGreed(parent context.Context) {
+	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
+	defer cancel()
+	value, err := s.fearGreed.Latest(ctx)
+	if err != nil {
+		_ = s.store.Log(ctx, "warning", "fear_greed_failed", err.Error())
+		return
+	}
+	s.mu.Lock()
+	s.status.FearGreed = &value
+	s.mu.Unlock()
 }

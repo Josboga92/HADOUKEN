@@ -1,16 +1,20 @@
 package security
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"net"
 	"net/http"
+	"net/mail"
 	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"agente-hadoken/backend/internal/storage"
 )
 
 const (
@@ -18,6 +22,22 @@ const (
 	sessionTTL  = 12 * time.Hour
 	loginWindow = time.Minute
 	loginLimit  = 5
+	// Costo de bcrypt para contraseñas de cuentas guardadas en la base.
+	accountCost = 12
+	minPassword = 10
+	maxPassword = 72 // límite de bcrypt en bytes
+)
+
+// UserStore es la parte de storage que usa la autenticación de cuentas propias.
+type UserStore interface {
+	UserByEmail(ctx context.Context, email string) (storage.User, error)
+	CreateUser(ctx context.Context, email, passwordHash string) (storage.User, error)
+}
+
+var (
+	ErrInvalidCredentials = errors.New("credenciales inválidas")
+	ErrInvalidEmail       = errors.New("correo inválido")
+	ErrWeakPassword       = errors.New("contraseña inválida")
 )
 
 type session struct {
@@ -34,6 +54,8 @@ type Auth struct {
 	user         string
 	passwordHash []byte
 	cookieSecure bool
+	users        UserStore
+	dummyHash    []byte
 	mu           sync.Mutex
 	sessions     map[string]session
 	attempts     map[string]loginAttempts
@@ -41,8 +63,14 @@ type Auth struct {
 
 var ErrRateLimited = errors.New("límite de intentos alcanzado")
 
-func New(user, password string, cookieSecure bool) (*Auth, error) {
+func New(user, password string, cookieSecure bool, users UserStore) (*Auth, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), 4)
+	if err != nil {
+		return nil, err
+	}
+	// Hash de relleno: con correos inexistentes se compara igual contra algo,
+	// así el tiempo de respuesta no revela qué cuentas existen.
+	dummy, err := bcrypt.GenerateFromPassword([]byte("hadouken-sin-cuenta"), accountCost)
 	if err != nil {
 		return nil, err
 	}
@@ -50,6 +78,8 @@ func New(user, password string, cookieSecure bool) (*Auth, error) {
 		user:         user,
 		passwordHash: hash,
 		cookieSecure: cookieSecure,
+		users:        users,
+		dummyHash:    dummy,
 		sessions:     make(map[string]session),
 		attempts:     make(map[string]loginAttempts),
 	}, nil
@@ -63,10 +93,85 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request, user, password stri
 	if !a.allowAttempt(ip, time.Now()) {
 		return ErrRateLimited
 	}
-	if subtleCompare(user, a.user) == false || bcrypt.CompareHashAndPassword(a.passwordHash, []byte(password)) != nil {
-		return errors.New("credenciales inválidas")
+	sessionUser, err := a.checkCredentials(r.Context(), user, password)
+	if err != nil {
+		return err
 	}
+	a.mu.Lock()
+	delete(a.attempts, ip)
+	a.mu.Unlock()
+	return a.startSession(w, sessionUser)
+}
 
+// Register crea una cuenta propia con correo y contraseña e inicia la sesión.
+func (a *Auth) Register(w http.ResponseWriter, r *http.Request, email, password string) error {
+	if a.users == nil {
+		return errors.New("registro no disponible")
+	}
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		ip = r.RemoteAddr
+	}
+	if !a.allowAttempt(ip, time.Now()) {
+		return ErrRateLimited
+	}
+	email = strings.ToLower(strings.TrimSpace(email))
+	if !validEmail(email) {
+		return ErrInvalidEmail
+	}
+	if len(password) < minPassword || len(password) > maxPassword {
+		return ErrWeakPassword
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), accountCost)
+	if err != nil {
+		return err
+	}
+	created, err := a.users.CreateUser(r.Context(), email, string(hash))
+	if err != nil {
+		return err
+	}
+	return a.startSession(w, created.Email)
+}
+
+// IsAdmin indica si la sesión pertenece a la cuenta de administración del .env.
+func (a *Auth) IsAdmin(user string) bool {
+	return user == a.user
+}
+
+func (a *Auth) checkCredentials(ctx context.Context, user, password string) (string, error) {
+	if subtleCompare(user, a.user) {
+		if bcrypt.CompareHashAndPassword(a.passwordHash, []byte(password)) != nil {
+			return "", ErrInvalidCredentials
+		}
+		return a.user, nil
+	}
+	if a.users == nil || !strings.Contains(user, "@") {
+		return "", ErrInvalidCredentials
+	}
+	account, err := a.users.UserByEmail(ctx, strings.ToLower(strings.TrimSpace(user)))
+	if err != nil {
+		_ = bcrypt.CompareHashAndPassword(a.dummyHash, []byte(password))
+		return "", ErrInvalidCredentials
+	}
+	if bcrypt.CompareHashAndPassword([]byte(account.PasswordHash), []byte(password)) != nil {
+		return "", ErrInvalidCredentials
+	}
+	return account.Email, nil
+}
+
+func validEmail(email string) bool {
+	if len(email) < 6 || len(email) > 254 || strings.ContainsAny(email, " <>") {
+		return false
+	}
+	parsed, err := mail.ParseAddress(email)
+	if err != nil || parsed.Address != email {
+		return false
+	}
+	at := strings.LastIndex(email, "@")
+	return at > 0 && strings.Contains(email[at+1:], ".")
+}
+
+func (a *Auth) startSession(w http.ResponseWriter, user string) error {
 	tokenBytes := make([]byte, 32)
 	if _, err := rand.Read(tokenBytes); err != nil {
 		return err
@@ -74,8 +179,7 @@ func (a *Auth) Login(w http.ResponseWriter, r *http.Request, user, password stri
 	token := base64.RawURLEncoding.EncodeToString(tokenBytes)
 	expires := time.Now().Add(sessionTTL)
 	a.mu.Lock()
-	delete(a.attempts, ip)
-	a.sessions[token] = session{user: a.user, expires: expires}
+	a.sessions[token] = session{user: user, expires: expires}
 	a.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{
 		Name:     cookieName,

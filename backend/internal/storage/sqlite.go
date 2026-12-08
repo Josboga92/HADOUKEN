@@ -51,10 +51,23 @@ type Event struct {
 }
 
 type Summary struct {
-	Assets    int       `json:"assets"`
-	MarketCap float64   `json:"market_cap"`
-	Volume24h float64   `json:"volume_24h"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Assets       int       `json:"assets"`
+	MarketCap    float64   `json:"market_cap"`
+	Volume24h    float64   `json:"volume_24h"`
+	BTCDominance float64   `json:"btc_dominance"`
+	ETHDominance float64   `json:"eth_dominance"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// AssetQuery describe una consulta paginada del listado de activos.
+// Sort admite "" (ranking), "gainers" y "losers" (top 100 por capitalización) y "volume".
+type AssetQuery struct {
+	Search        string
+	Page          int
+	PageSize      int
+	Sort          string
+	UserKey       string
+	OnlyFavorites bool
 }
 
 type PricePoint struct {
@@ -120,6 +133,10 @@ CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at DESC);
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("crear esquema SQLite: %w", err)
+	}
+	if _, err := db.Exec(accountsSchema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("crear esquema de cuentas: %w", err)
 	}
 	return &Store{db: db}, nil
 }
@@ -251,7 +268,22 @@ WHERE image = '' AND market_cap = 0 AND id = lower(symbol)
 	if err != nil {
 		return 0, err
 	}
+	// Versiones anteriores guardaban el puesto de Binance como ranking: esas
+	// filas sin capitalización aparecían mezcladas con el top (p. ej. QTUM #7).
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE assets SET rank = 0 WHERE image = '' AND market_cap = 0 AND rank > 0`); err != nil {
+		return 0, err
+	}
 	return result.RowsAffected()
+}
+
+// ClearStaleRanks quita el ranking a los activos que no vinieron en la última
+// sincronización completa de CoinGecko, para que no compartan puesto con los vigentes.
+func (s *Store) ClearStaleRanks(ctx context.Context, recordedAt time.Time) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE assets SET rank = 0 WHERE rank > 0 AND recorded_at <> ?`,
+		recordedAt.UTC().Format(time.RFC3339Nano))
+	return err
 }
 
 func (s *Store) SaveFX(ctx context.Context, rates []FXRate) error {
@@ -271,21 +303,38 @@ ON CONFLICT(base, currency, rate_date) DO UPDATE SET rate=excluded.rate, updated
 	return tx.Commit()
 }
 
-func (s *Store) Assets(ctx context.Context, search string, page, pageSize int) ([]Asset, int, error) {
-	searchPattern := "%" + search + "%"
+func (s *Store) Assets(ctx context.Context, q AssetQuery) ([]Asset, int, error) {
+	pageSize := q.PageSize
+	join, where := "", "WHERE (? = '' OR name LIKE ? OR symbol LIKE ?)"
+	pattern := "%" + q.Search + "%"
+	args := []any{q.Search, pattern, pattern}
+	if q.OnlyFavorites {
+		join = "JOIN favorites AS fav ON fav.asset_id = assets.id AND fav.user_key = ?"
+		args = append([]any{q.UserKey}, args...)
+	}
+	order := "CASE WHEN rank = 0 THEN 1 ELSE 0 END, rank, market_cap DESC, volume_24h DESC"
+	switch q.Sort {
+	case "gainers":
+		// Solo el top 100: así las subas no las dominan activos mínimos sin liquidez.
+		where += " AND market_cap > 0 AND rank BETWEEN 1 AND 100"
+		order = "change_24h DESC, market_cap DESC"
+	case "losers":
+		where += " AND market_cap > 0 AND rank BETWEEN 1 AND 100"
+		order = "change_24h ASC, market_cap DESC"
+	case "volume":
+		order = "volume_24h DESC, market_cap DESC"
+	}
 	var total int
 	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM assets WHERE ? = '' OR name LIKE ? OR symbol LIKE ?`,
-		search, searchPattern, searchPattern).Scan(&total); err != nil {
+		"SELECT COUNT(*) FROM assets "+join+" "+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
 SELECT id, symbol, name, image, rank, price, market_cap, volume_24h, high_24h,
  low_24h, change_1h, change_24h, change_7d, last_updated, recorded_at, sparkline_7d
-FROM assets
-WHERE ? = '' OR name LIKE ? OR symbol LIKE ?
-ORDER BY CASE WHEN rank = 0 THEN 1 ELSE 0 END, rank, market_cap DESC, volume_24h DESC
-LIMIT ? OFFSET ?`, search, searchPattern, searchPattern, pageSize, (page-1)*pageSize)
+FROM assets `+join+" "+where+`
+ORDER BY `+order+`
+LIMIT ? OFFSET ?`, append(args, pageSize, (q.Page-1)*pageSize)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -322,6 +371,17 @@ FROM assets`).Scan(&summary.Assets, &summary.MarketCap, &summary.Volume24h, &upd
 	}
 	if updatedAt.Valid {
 		summary.UpdatedAt, _ = time.Parse(time.RFC3339Nano, updatedAt.String)
+	}
+	if summary.MarketCap > 0 {
+		var btc, eth float64
+		if err := s.db.QueryRowContext(ctx, `
+SELECT COALESCE(SUM(CASE WHEN id = 'bitcoin' THEN market_cap END), 0),
+       COALESCE(SUM(CASE WHEN id = 'ethereum' THEN market_cap END), 0)
+FROM assets`).Scan(&btc, &eth); err != nil {
+			return Summary{}, err
+		}
+		summary.BTCDominance = btc / summary.MarketCap * 100
+		summary.ETHDominance = eth / summary.MarketCap * 100
 	}
 	return summary, nil
 }

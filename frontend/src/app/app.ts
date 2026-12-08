@@ -1,23 +1,34 @@
-import { CommonModule } from '@angular/common';
-import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { CommonModule, NgTemplateOutlet } from '@angular/common';
+import {
+  ChangeDetectorRef,
+  Component,
+  ElementRef,
+  HostListener,
+  OnDestroy,
+  OnInit,
+  ViewChild,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { forkJoin, Subscription } from 'rxjs';
+import { forkJoin, of, Subscription } from 'rxjs';
 import { MarketService } from './market.service';
 import {
   buildHeadline,
   currencyName,
+  formatAbsPercent,
   formatCompact,
   formatCount,
   formatLongDate,
   formatNumber,
   formatPercent,
   formatPrice,
+  formatShare,
   formatTime,
+  gaugePoint,
   Headline,
   linePath,
-  trendClass,
+  trendDirection,
 } from './format';
-import { Asset, Dashboard, EventItem, FXRate, HistoryPoint } from './models';
+import { Asset, AssetSort, Dashboard, EventItem, FearGreed, FXRate, HistoryPoint, Session } from './models';
 
 /** Unidad del conversor: cuántas unidades de ella equivalen a 1 USD. */
 interface ConverterUnit {
@@ -26,8 +37,18 @@ interface ConverterUnit {
   perUsd: number;
 }
 
+type MarketTab = 'top' | 'favorites' | 'gainers' | 'losers' | 'volume';
+
+const TAB_SORT: Record<MarketTab, AssetSort> = {
+  top: '',
+  favorites: '',
+  gainers: 'gainers',
+  losers: 'losers',
+  volume: 'volume',
+};
+
 @Component({
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, NgTemplateOutlet, FormsModule],
   selector: 'app-root',
   styleUrl: './app.scss',
   templateUrl: './app.html',
@@ -38,31 +59,48 @@ export class App implements OnInit, OnDestroy {
   refreshing = false;
   loginError = '';
   dashboardError = '';
+  authMode: 'login' | 'signup' = 'login';
+  signupEnabled = false;
   username = '';
   password = '';
+  session: Session | null = null;
   search = '';
   page = 1;
   readonly pageSize = 50;
   totalAssets = 0;
   assets: Asset[] = [];
+  gainers: Asset[] = [];
+  losers: Asset[] = [];
+  favoriteIds = new Set<string>();
   fxRates: FXRate[] = [];
   events: EventItem[] = [];
   dashboard: Dashboard | null = null;
-  selectedAsset: Asset | null = null;
+  tab: MarketTab = 'top';
+  expandedId: string | null = null;
   history: HistoryPoint[] = [];
-  /** Activos principales (página 1 sin búsqueda) para el conversor. */
+  /** Activos principales (Top, página 1, sin búsqueda): titular y conversor. */
   topAssets: Asset[] = [];
   convAmount = '1000';
   convFrom = 'USD';
   convTo = 'EUR';
+  readonly tabs: { id: MarketTab; label: string }[] = [
+    { id: 'top', label: 'Top' },
+    { id: 'favorites', label: 'Favoritos' },
+    { id: 'gainers', label: 'Subas' },
+    { id: 'losers', label: 'Bajas' },
+    { id: 'volume', label: 'Más volumen' },
+  ];
   readonly formatPrice = formatPrice;
   readonly formatCompact = formatCompact;
   readonly formatPercent = formatPercent;
+  readonly formatAbsPercent = formatAbsPercent;
+  readonly formatShare = formatShare;
   readonly formatNumber = formatNumber;
   readonly formatCount = formatCount;
   readonly formatTime = formatTime;
-  readonly trendClass = trendClass;
+  readonly trendDirection = trendDirection;
   readonly currencyName = currencyName;
+  @ViewChild('searchInput') private searchInput?: ElementRef<HTMLInputElement>;
   private pollHandle: number | undefined;
   private searchHandle: number | undefined;
   private activeRequest?: Subscription;
@@ -82,8 +120,15 @@ export class App implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
+    this.market.config().subscribe({
+      next: (config) => {
+        this.signupEnabled = config.signup_enabled;
+        this.render();
+      },
+      error: () => undefined,
+    });
     this.market.session().subscribe({
-      next: () => this.openDashboard(),
+      next: (session) => this.openDashboard(session),
       error: () => {
         this.loading = false;
         this.authenticated = false;
@@ -102,20 +147,44 @@ export class App implements OnInit, OnDestroy {
     this.activeRequest?.unsubscribe();
   }
 
+  /** Atajo «/» para ir al buscador, como en los sitios de mercado. */
+  @HostListener('document:keydown', ['$event'])
+  onKeydown(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    const typing = target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName);
+    if (event.key === '/' && !typing && this.searchInput) {
+      event.preventDefault();
+      this.searchInput.nativeElement.focus();
+    }
+  }
+
+  setAuthMode(mode: 'login' | 'signup'): void {
+    this.authMode = mode;
+    this.loginError = '';
+  }
+
   login(): void {
     this.loginError = '';
     this.loading = true;
-    this.market.login(this.username.trim(), this.password).subscribe({
-      next: () => {
+    const request =
+      this.authMode === 'signup'
+        ? this.market.register(this.username.trim(), this.password)
+        : this.market.login(this.username.trim(), this.password);
+    request.subscribe({
+      next: (session) => {
         this.password = '';
-        this.openDashboard();
+        this.openDashboard(session);
       },
       error: (error: { status?: number; error?: { error?: string } }) => {
         this.loading = false;
-        this.loginError =
-          error.status === 429
-            ? 'Demasiados intentos. Esperá un minuto y probá de nuevo.'
-            : 'Usuario o contraseña incorrectos.';
+        if (this.authMode === 'signup') {
+          this.loginError = error.error?.error ?? 'No se pudo crear la cuenta.';
+        } else {
+          this.loginError =
+            error.status === 429
+              ? 'Demasiados intentos. Esperá un minuto y probá de nuevo.'
+              : 'Usuario, correo o contraseña incorrectos.';
+        }
         this.render();
       },
     });
@@ -128,7 +197,8 @@ export class App implements OnInit, OnDestroy {
     });
   }
 
-  openDashboard(): void {
+  openDashboard(session: Session | null = null): void {
+    this.session = session ?? { username: this.username, is_admin: false };
     this.authenticated = true;
     this.loading = false;
     this.render();
@@ -141,11 +211,15 @@ export class App implements OnInit, OnDestroy {
   closeDashboard(): void {
     this.authenticated = false;
     this.loading = false;
+    this.session = null;
     this.dashboard = null;
     this.assets = [];
+    this.gainers = [];
+    this.losers = [];
     this.events = [];
     this.fxRates = [];
-    this.selectedAsset = null;
+    this.favoriteIds = new Set();
+    this.expandedId = null;
     this.history = [];
     if (this.pollHandle !== undefined) {
       window.clearInterval(this.pollHandle);
@@ -161,27 +235,32 @@ export class App implements OnInit, OnDestroy {
     this.refreshing = true;
     this.dashboardError = '';
     this.render();
+    const tab = this.tab;
     this.activeRequest = forkJoin({
       dashboard: this.market.dashboard(),
-      assets: this.market.assets(this.page, this.pageSize, this.search),
-      events: this.market.events(),
+      assets: this.market.assets(this.page, this.pageSize, this.search, TAB_SORT[tab], tab === 'favorites'),
+      gainers: this.market.assets(1, 3, '', 'gainers'),
+      losers: this.market.assets(1, 2, '', 'losers'),
+      favorites: this.market.favorites(),
+      events: this.session?.is_admin ? this.market.events() : of({ items: [] as EventItem[] }),
     }).subscribe({
-      next: ({ dashboard, assets, events }) => {
+      next: ({ dashboard, assets, gainers, losers, favorites, events }) => {
         this.dashboard = dashboard;
         this.fxRates = dashboard.fx;
         this.assets = assets.items;
         this.totalAssets = assets.total;
-        if (this.page === 1 && !this.search) {
+        this.gainers = gainers.items;
+        this.losers = losers.items;
+        this.favoriteIds = new Set(favorites.items);
+        if (tab === 'top' && this.page === 1 && !this.search) {
           this.topAssets = assets.items.slice(0, 10);
+        } else if (this.topAssets.length === 0) {
+          this.market.assets(1, 10, '').subscribe((top) => {
+            this.topAssets = top.items;
+            this.render();
+          });
         }
         this.events = events.items;
-        if (!this.selectedAsset && this.assets.length > 0) {
-          this.selectAsset(this.assets[0]);
-        } else if (this.selectedAsset) {
-          this.selectedAsset =
-            this.assets.find((asset) => asset.id === this.selectedAsset?.id) ??
-            this.selectedAsset;
-        }
         this.refreshing = false;
         this.loading = false;
         this.render();
@@ -199,6 +278,18 @@ export class App implements OnInit, OnDestroy {
     });
   }
 
+  selectTab(tab: MarketTab): void {
+    if (this.tab === tab) {
+      return;
+    }
+    this.tab = tab;
+    this.page = 1;
+    this.expandedId = null;
+    this.activeRequest?.unsubscribe();
+    this.refreshing = false;
+    this.refresh();
+  }
+
   onSearch(value: string): void {
     this.search = value;
     this.page = 1;
@@ -209,18 +300,50 @@ export class App implements OnInit, OnDestroy {
   }
 
   changePage(delta: number): void {
-    const lastPage = Math.max(1, Math.ceil(this.totalAssets / this.pageSize));
-    this.page = Math.min(lastPage, Math.max(1, this.page + delta));
+    this.page = Math.min(this.lastPage, Math.max(1, this.page + delta));
     this.refresh();
   }
 
-  selectAsset(asset: Asset): void {
-    this.selectedAsset = asset;
+  isFavorite(asset: Asset): boolean {
+    return this.favoriteIds.has(asset.id);
+  }
+
+  toggleFavorite(asset: Asset, event?: Event): void {
+    event?.stopPropagation();
+    const on = !this.isFavorite(asset);
+    const next = new Set(this.favoriteIds);
+    if (on) {
+      next.add(asset.id);
+    } else {
+      next.delete(asset.id);
+    }
+    this.favoriteIds = next;
+    if (!on && this.tab === 'favorites') {
+      this.assets = this.assets.filter((item) => item.id !== asset.id);
+      this.totalAssets = Math.max(0, this.totalAssets - 1);
+    }
+    this.render();
+    this.market.setFavorite(asset.id, on).subscribe({
+      error: () => {
+        this.dashboardError = 'No se pudo guardar el favorito. Probá de nuevo.';
+        this.refresh();
+      },
+    });
+  }
+
+  toggleExpand(asset: Asset): void {
+    if (this.expandedId === asset.id) {
+      this.expandedId = null;
+      return;
+    }
+    this.expandedId = asset.id;
     this.history = [];
     this.market.history(asset.id, 24).subscribe({
       next: (result) => {
-        this.history = result.items;
-        this.render();
+        if (this.expandedId === asset.id) {
+          this.history = result.items;
+          this.render();
+        }
       },
       error: () => {
         this.history = [];
@@ -229,36 +352,25 @@ export class App implements OnInit, OnDestroy {
     });
   }
 
-  get chartValues(): number[] {
-    if (this.history.length > 1) {
-      return this.history.map((point) => point.price);
-    }
-    return this.selectedAsset?.sparkline_7d ?? [];
+  chartValues(asset: Asset): number[] {
+    return this.history.length > 1 ? this.history.map((point) => point.price) : (asset.sparkline_7d ?? []);
   }
 
-  get chartIsLocal(): boolean {
-    return this.history.length > 1;
+  chartSource(): string {
+    return this.history.length > 1 ? 'Historial local · últimas 24 h' : 'Tendencia del proveedor · 7 días';
   }
 
-  get chartSource(): string {
-    return this.chartIsLocal ? 'Historial local · últimas 24 h' : 'Tendencia del proveedor · 7 días';
+  chartPath(asset: Asset): string {
+    return linePath(this.chartValues(asset), 1000, 200, 8);
   }
 
-  get chartAxis(): string[] {
-    return this.chartIsLocal ? ['Hace 24 h', 'Hace 12 h', 'Ahora'] : ['Hace 7 días', 'Hace 3 días', 'Ahora'];
-  }
-
-  get chartUp(): boolean {
-    const values = this.chartValues;
-    return values.length > 1 && values[values.length - 1] >= values[0];
-  }
-
-  get chartPath(): string {
-    return linePath(this.chartValues, 1000, 240, 8);
+  chartUp(asset: Asset): boolean {
+    const values = this.chartValues(asset);
+    return values.length < 2 || values[values.length - 1] >= values[0];
   }
 
   sparkPath(asset: Asset): string {
-    return linePath(asset.sparkline_7d ?? [], 120, 32);
+    return linePath(asset.sparkline_7d ?? [], 120, 36, 3);
   }
 
   sparkUp(asset: Asset): boolean {
@@ -266,8 +378,13 @@ export class App implements OnInit, OnDestroy {
     return values.length < 2 || values[values.length - 1] >= values[0];
   }
 
+  /** Activo del titular: el primero del ranking (normalmente Bitcoin). */
+  get headlineAsset(): Asset | undefined {
+    return this.topAssets[0];
+  }
+
   get headline(): Headline | null {
-    const asset = this.selectedAsset;
+    const asset = this.headlineAsset;
     return asset ? buildHeadline(asset.name, asset.change_24h, asset.change_7d) : null;
   }
 
@@ -283,9 +400,43 @@ export class App implements OnInit, OnDestroy {
     return Math.max(1, Math.ceil(this.totalAssets / this.pageSize));
   }
 
-  /** Par destacado en la fila de cifras: el euro si está, si no el primero. */
-  get featuredRate(): FXRate | undefined {
-    return this.fxRates.find((rate) => rate.currency === 'EUR') ?? this.fxRates[0];
+  get fearGreed(): FearGreed | undefined {
+    return this.dashboard?.sync?.fear_greed;
+  }
+
+  get needle(): { x: number; y: number } {
+    return gaugePoint(this.fearGreed?.value ?? 50);
+  }
+
+  get btcShare(): number {
+    return this.dashboard?.summary?.btc_dominance ?? 0;
+  }
+
+  get ethShare(): number {
+    return this.dashboard?.summary?.eth_dominance ?? 0;
+  }
+
+  get restShare(): number {
+    return Math.max(0, 100 - this.btcShare - this.ethShare);
+  }
+
+  get movers(): Asset[] {
+    return [...this.gainers, ...this.losers];
+  }
+
+  get accountLabel(): string {
+    const name = this.session?.username ?? '';
+    return name.includes('@') ? name.slice(0, 2).toUpperCase() : name.slice(0, 3).toUpperCase();
+  }
+
+  get emptyMessage(): string {
+    if (this.search) {
+      return `No hay activos que coincidan con «${this.search}».`;
+    }
+    if (this.tab === 'favorites') {
+      return 'Todavía no marcaste favoritos. Tocá la estrella de un activo para seguirlo acá.';
+    }
+    return 'Todavía no hay cotizaciones. Se cargan en la próxima sincronización.';
   }
 
   get fxDate(): string {

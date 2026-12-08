@@ -7,6 +7,10 @@ import {
   formatPrice,
   linePath,
   trendClass,
+  trendDirection,
+  formatAbsPercent,
+  formatShare,
+  gaugePoint,
 } from './format';
 
 const plain = (text: string) => text.replaceAll(NBSP, ' ');
@@ -57,5 +61,19 @@ describe('format', () => {
   it('genera trazos SVG', () => {
     expect(linePath([1, 2], 100, 10, 0)).toBe('M0.0 10.0 L100.0 0.0');
     expect(linePath([1], 100, 10)).toBe('');
+  });
+
+  it('separa dirección y valor de una variación para el triángulo', () => {
+    expect(trendDirection(2.18)).toBe('up');
+    expect(trendDirection(-0.004)).toBe('flat');
+    expect(trendDirection(-19.08)).toBe('down');
+    expect(formatAbsPercent(-19.08)).toBe(`19,08${NBSP}%`);
+    expect(formatShare(52.76)).toBe(`52,8${NBSP}%`);
+  });
+
+  it('ubica la aguja del medidor', () => {
+    expect(gaugePoint(0)).toEqual({ x: 10, y: 62 });
+    expect(gaugePoint(50)).toEqual({ x: 60, y: 12 });
+    expect(gaugePoint(100)).toEqual({ x: 110, y: 62 });
   });
 });

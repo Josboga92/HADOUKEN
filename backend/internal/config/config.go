@@ -24,6 +24,8 @@ type Config struct {
 	MarketRefresh      time.Duration
 	HistoryRetention   time.Duration
 	FrankfurterAPIBase string
+	FearGreedAPIBase   string
+	AllowSignup        bool
 }
 
 func Load() (Config, error) {
@@ -51,6 +53,8 @@ func Load() (Config, error) {
 		CoinGeckoAPIKey:    strings.TrimSpace(os.Getenv("COINGECKO_API_KEY")),
 		CoinGeckoAPIBase:   strings.TrimRight(env("COINGECKO_API_BASE", "https://pro-api.coingecko.com/api/v3"), "/"),
 		FrankfurterAPIBase: strings.TrimRight(env("FRANKFURTER_API_BASE", "https://api.frankfurter.dev/v1"), "/"),
+		FearGreedAPIBase:   strings.TrimRight(env("FEAR_GREED_API_BASE", "https://api.alternative.me"), "/"),
+		AllowSignup:        strings.EqualFold(env("ALLOW_SIGNUP", "false"), "true"),
 	}
 	if cfg.Password == "" {
 		return Config{}, fmt.Errorf("APP_PASSWORD no está configurada; define el acceso local en el archivo .env")

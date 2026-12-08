@@ -18,18 +18,26 @@ import (
 )
 
 type API struct {
-	store  *storage.Store
-	auth   *security.Auth
-	syncer *market.Syncer
+	store       *storage.Store
+	auth        *security.Auth
+	syncer      *market.Syncer
+	allowSignup bool
 }
 
-func New(store *storage.Store, auth *security.Auth, syncer *market.Syncer) http.Handler {
-	api := &API{store: store, auth: auth, syncer: syncer}
+var sortOptions = map[string]bool{"": true, "gainers": true, "losers": true, "volume": true}
+
+func New(store *storage.Store, auth *security.Auth, syncer *market.Syncer, allowSignup bool) http.Handler {
+	api := &API{store: store, auth: auth, syncer: syncer, allowSignup: allowSignup}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", api.health)
 	mux.HandleFunc("POST /api/v1/login", api.login)
 	mux.HandleFunc("GET /api/v1/session", api.session)
 	mux.HandleFunc("POST /api/v1/logout", api.logout)
+	mux.HandleFunc("GET /api/v1/config", api.publicConfig)
+	mux.HandleFunc("POST /api/v1/register", api.register)
+	mux.Handle("GET /api/v1/favorites", api.requireAuth(http.HandlerFunc(api.favorites)))
+	mux.Handle("PUT /api/v1/favorites/{id}", api.requireAuth(http.HandlerFunc(api.addFavorite)))
+	mux.Handle("DELETE /api/v1/favorites/{id}", api.requireAuth(http.HandlerFunc(api.removeFavorite)))
 	mux.Handle("GET /api/v1/dashboard", api.requireAuth(http.HandlerFunc(api.dashboard)))
 	mux.Handle("GET /api/v1/assets", api.requireAuth(http.HandlerFunc(api.assets)))
 	mux.Handle("GET /api/v1/assets/{id}/history", api.requireAuth(http.HandlerFunc(api.history)))
@@ -70,7 +78,91 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := contextWithTimeout(r)
 	defer cancel()
 	_ = a.store.Log(ctx, "info", "login_success", "Inicio de sesión correcto")
-	writeJSON(w, http.StatusOK, map[string]string{"username": body.User})
+	user := strings.ToLower(strings.TrimSpace(body.User))
+	if a.auth.IsAdmin(body.User) {
+		user = body.User
+	}
+	writeJSON(w, http.StatusOK, a.sessionBody(user))
+}
+
+func (a *API) sessionBody(user string) map[string]any {
+	return map[string]any{"username": user, "is_admin": a.auth.IsAdmin(user)}
+}
+
+func (a *API) publicConfig(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"signup_enabled": a.allowSignup})
+}
+
+func (a *API) register(w http.ResponseWriter, r *http.Request) {
+	if !a.allowSignup {
+		writeError(w, http.StatusForbidden, "El registro de cuentas no está habilitado")
+		return
+	}
+	var body struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "Solicitud inválida")
+		return
+	}
+	err := a.auth.Register(w, r, body.Email, body.Password)
+	ctx, cancel := contextWithTimeout(r)
+	defer cancel()
+	switch {
+	case err == nil:
+		_ = a.store.Log(ctx, "info", "signup", "Se creó una cuenta nueva")
+		writeJSON(w, http.StatusCreated, a.sessionBody(strings.ToLower(strings.TrimSpace(body.Email))))
+	case errors.Is(err, security.ErrRateLimited):
+		writeError(w, http.StatusTooManyRequests, "Demasiados intentos; probá de nuevo en un minuto")
+	case errors.Is(err, security.ErrInvalidEmail):
+		writeError(w, http.StatusBadRequest, "Revisá el correo: no parece válido")
+	case errors.Is(err, security.ErrWeakPassword):
+		writeError(w, http.StatusBadRequest, "La contraseña debe tener entre 10 y 72 caracteres")
+	case errors.Is(err, storage.ErrEmailTaken):
+		writeError(w, http.StatusConflict, "Ya existe una cuenta con ese correo")
+	default:
+		writeError(w, http.StatusInternalServerError, "No se pudo crear la cuenta")
+	}
+}
+
+func (a *API) favorites(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.auth.User(r)
+	ctx, cancel := contextWithTimeout(r)
+	defer cancel()
+	ids, err := a.store.FavoriteIDs(ctx, user)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "No se pudieron leer tus favoritos")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": ids})
+}
+
+func (a *API) addFavorite(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.auth.User(r)
+	ctx, cancel := contextWithTimeout(r)
+	defer cancel()
+	err := a.store.AddFavorite(ctx, user, r.PathValue("id"))
+	if errors.Is(err, storage.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "No existe ese activo")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "No se pudo guardar el favorito")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *API) removeFavorite(w http.ResponseWriter, r *http.Request) {
+	user, _ := a.auth.User(r)
+	ctx, cancel := contextWithTimeout(r)
+	defer cancel()
+	if err := a.store.RemoveFavorite(ctx, user, r.PathValue("id")); err != nil {
+		writeError(w, http.StatusInternalServerError, "No se pudo quitar el favorito")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *API) session(w http.ResponseWriter, r *http.Request) {
@@ -79,7 +171,7 @@ func (a *API) session(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "No hay una sesión activa")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"username": user})
+	writeJSON(w, http.StatusOK, a.sessionBody(user))
 }
 
 func (a *API) logout(w http.ResponseWriter, r *http.Request) {
@@ -118,9 +210,18 @@ func (a *API) assets(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Búsqueda demasiado larga")
 		return
 	}
+	sort := r.URL.Query().Get("sort")
+	if !sortOptions[sort] {
+		writeError(w, http.StatusBadRequest, "Orden no válido")
+		return
+	}
+	user, _ := a.auth.User(r)
 	ctx, cancel := contextWithTimeout(r)
 	defer cancel()
-	assets, total, err := a.store.Assets(ctx, search, page, pageSize)
+	assets, total, err := a.store.Assets(ctx, storage.AssetQuery{
+		Search: search, Page: page, PageSize: pageSize, Sort: sort,
+		UserKey: user, OnlyFavorites: r.URL.Query().Get("favorites") == "1",
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "No se pudieron leer los activos")
 		return
@@ -143,6 +244,10 @@ func (a *API) history(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) events(w http.ResponseWriter, r *http.Request) {
+	if user, _ := a.auth.User(r); !a.auth.IsAdmin(user) {
+		writeError(w, http.StatusForbidden, "Solo la cuenta de administración ve el registro")
+		return
+	}
 	ctx, cancel := contextWithTimeout(r)
 	defer cancel()
 	events, err := a.store.Events(ctx, queryInt(r, "limit", 50, 1, 200))

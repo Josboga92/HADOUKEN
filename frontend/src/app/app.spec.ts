@@ -54,4 +54,20 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.login-panel')).toBeNull();
     http.match(() => true);
   });
+
+  it('ofrece crear cuenta cuando el backend habilita el registro', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    http.expectOne('/api/v1/config').flush({ signup_enabled: true });
+    http.expectOne('/api/v1/session').flush({}, { status: 401, statusText: 'Unauthorized' });
+    await fixture.whenStable();
+
+    const tabs = fixture.nativeElement.querySelectorAll('.login-tabs .tab') as NodeListOf<HTMLButtonElement>;
+    expect(tabs.length).toBe(2);
+    tabs[1].click();
+    await fixture.whenStable();
+    const button = fixture.nativeElement.querySelector('.login-submit') as HTMLButtonElement;
+    expect(button.textContent).toContain('Crear cuenta');
+  });
 });

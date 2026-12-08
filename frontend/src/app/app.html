@@ -1,28 +1,57 @@
-<!-- Hadouken · Claro editorial. Estructura y clases según DESIGN.md -->
+<!-- Hadouken · «Claro mercado». Estructura y clases según DESIGN.md -->
+<ng-template #trend let-value>
+  <span [class]="'trend trend-' + trendDirection(value)">
+    @switch (trendDirection(value)) {
+      @case ('up') { <span class="trend-mark" aria-hidden="true">▲</span><span class="visually-hidden">sube </span> }
+      @case ('down') { <span class="trend-mark" aria-hidden="true">▼</span><span class="visually-hidden">baja </span> }
+    }
+    {{ formatAbsPercent(value) }}
+  </span>
+</ng-template>
+
+<ng-template #coin let-asset>
+  @if (asset.image) {
+    <img [src]="asset.image" alt="" class="coin" loading="lazy" />
+  } @else {
+    <span class="coin coin-fallback" aria-hidden="true">{{ asset.symbol.slice(0, 1) }}</span>
+  }
+</ng-template>
+
 @if (!authenticated) {
   <main class="login">
     <section class="login-panel">
       <span class="wordmark">hadouken<span class="wordmark-dot">.</span></span>
       <h1>Cripto y divisas, en claro.</h1>
-      <p class="login-lead muted">Cotizaciones del mercado en un solo lugar. Ingresá para ver el panel.</p>
+      <p class="login-lead muted">Cotizaciones del mercado, tus favoritos y el conversor en un solo lugar.</p>
+      @if (signupEnabled) {
+        <div class="tabs login-tabs" role="tablist" aria-label="Acceso">
+          <button type="button" role="tab" class="tab" [class.is-active]="authMode === 'login'" [attr.aria-selected]="authMode === 'login'" (click)="setAuthMode('login')">Ingresar</button>
+          <button type="button" role="tab" class="tab" [class.is-active]="authMode === 'signup'" [attr.aria-selected]="authMode === 'signup'" (click)="setAuthMode('signup')">Crear cuenta</button>
+        </div>
+      }
       <form class="login-form" (ngSubmit)="login()">
         <label class="field" for="username">
-          Usuario
+          {{ authMode === 'signup' ? 'Correo' : (signupEnabled ? 'Correo o usuario' : 'Usuario') }}
           <span class="field-control">
-            <input id="username" name="username" [(ngModel)]="username" autocomplete="username" required />
+            <input id="username" name="username" [(ngModel)]="username" [type]="authMode === 'signup' ? 'email' : 'text'" [attr.autocomplete]="authMode === 'signup' ? 'email' : 'username'" required />
           </span>
         </label>
         <label class="field" for="password">
           Contraseña
           <span class="field-control">
-            <input id="password" name="password" type="password" [(ngModel)]="password" autocomplete="current-password" required />
+            <input id="password" name="password" type="password" [(ngModel)]="password" [attr.autocomplete]="authMode === 'signup' ? 'new-password' : 'current-password'" required />
           </span>
+          @if (authMode === 'signup') { <span class="caption">Entre 10 y 72 caracteres.</span> }
         </label>
         @if (loginError) {
           <p class="notice notice-error" role="alert">{{ loginError }}</p>
         }
         <button class="btn btn-primary login-submit" type="submit" [disabled]="loading">
-          {{ loading ? 'Ingresando…' : 'Ingresar al panel' }}
+          @if (authMode === 'signup') {
+            {{ loading ? 'Creando cuenta…' : 'Crear cuenta' }}
+          } @else {
+            {{ loading ? 'Ingresando…' : 'Ingresar al panel' }}
+          }
         </button>
       </form>
       <p class="caption">Datos informativos, no asesoramiento financiero.</p>
@@ -30,150 +59,145 @@
   </main>
 } @else {
   <div class="shell">
-    <nav class="topnav" aria-label="Principal">
-      <a class="wordmark" href="#hoy">hadouken<span class="wordmark-dot">.</span></a>
-      <div class="topnav-links">
-        <a href="#hoy">Hoy</a>
-        <a href="#cripto">Cripto</a>
-        <a href="#divisas">Divisas</a>
+    <div class="statsbar">
+      <div class="statsbar-inner caption num">
+        <span>Criptos: <b>{{ formatCount(dashboard?.summary?.assets ?? 0) }}</b></span>
+        <span>Cap. de mercado: <b>{{ formatCompact(dashboard?.summary?.market_cap ?? 0) }}</b></span>
+        <span>Vol. 24&nbsp;h: <b>{{ formatCompact(dashboard?.summary?.volume_24h ?? 0) }}</b></span>
+        <span>Dominancia: <b>BTC {{ formatShare(btcShare) }}</b> · <b>ETH {{ formatShare(ethShare) }}</b></span>
+        @if (fearGreed; as fg) { <span>Miedo y codicia: <b>{{ fg.value }}/100</b></span> }
+        <span class="statsbar-source">
+          {{ marketSource }}@if (dashboard?.summary?.updated_at) { · {{ formatTime(dashboard?.summary?.updated_at) }} }@if (refreshing) { · Actualizando… }
+        </span>
       </div>
-      <div class="topnav-actions">
-        <button class="icon-btn" type="button" aria-label="Actualizar ahora" (click)="refresh()" [disabled]="refreshing">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" [class.spin]="refreshing">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36"></path><path d="M21 3v6h-6"></path>
-          </svg>
-        </button>
-        <button class="btn btn-ghost" type="button" (click)="logout()">Salir</button>
+    </div>
+
+    <nav class="topnav" aria-label="Principal">
+      <div class="topnav-inner">
+        <a class="wordmark" href="#mercado">hadouken<span class="wordmark-dot">.</span></a>
+        <div class="topnav-links">
+          <a href="#mercado" class="is-current">Mercado</a>
+          <a href="#divisas">Divisas</a>
+          <a href="#convertir">Convertir</a>
+        </div>
+        <label class="search">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          <span class="visually-hidden">Buscar activo</span>
+          <input #searchInput type="search" [value]="search" (input)="onSearch(searchInput.value)" placeholder="Buscar activo" />
+          <kbd aria-hidden="true">/</kbd>
+        </label>
+        <div class="topnav-actions">
+          <button class="icon-btn" type="button" aria-label="Actualizar ahora" (click)="refresh()" [disabled]="refreshing">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" [class.spin]="refreshing">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"></path><path d="M21 3v6h-6"></path>
+            </svg>
+          </button>
+          <span class="avatar" [attr.title]="session?.username">{{ accountLabel }}</span>
+          <button class="btn btn-ghost logout" type="button" (click)="logout()">Salir</button>
+        </div>
       </div>
     </nav>
 
-    <header id="hoy" class="hero">
-      <p class="eyebrow num">
-        {{ todayLabel }}
-        @if (dashboard?.summary?.updated_at) { · actualizado {{ formatTime(dashboard?.summary?.updated_at) }} · {{ marketSource }} }
-        @if (refreshing) { · Actualizando… }
-      </p>
-      <h1>
-        @if (headline; as h) {
-          {{ h.name }} {{ h.verb }} <span class="accent num">{{ h.day }}</span>{{ h.rest }}
-        } @else {
-          Panel de mercado
-        }
-      </h1>
-      <dl class="figures num">
-        <div><dt>Mercado cripto</dt><dd>{{ formatCompact(dashboard?.summary?.market_cap ?? 0) }}</dd></div>
-        <div><dt>Volumen 24 h</dt><dd>{{ formatCompact(dashboard?.summary?.volume_24h ?? 0) }}</dd></div>
-        <div><dt>Activos seguidos</dt><dd>{{ formatCount(dashboard?.summary?.assets ?? 0) }}</dd></div>
-        @if (featuredRate; as rate) {
-          <div><dt>{{ currencyName(rate.currency) }} por dólar</dt><dd>{{ formatNumber(rate.rate) }}</dd></div>
-        }
-      </dl>
-    </header>
-
-    <div class="notices">
-      @if (dashboardError) {
-        <p class="notice notice-error" role="alert">{{ dashboardError }}</p>
-      }
-      @if (dashboard?.sync?.market_error) {
-        <div class="notice notice-error"><strong>No se pudo actualizar el mercado</strong>{{ dashboard?.sync?.market_error }}</div>
-      }
-      @if (dashboard?.sync?.fx_error) {
-        <div class="notice notice-warn"><strong>Los tipos de cambio no se actualizaron</strong>{{ dashboard?.sync?.fx_error }}</div>
-      }
-    </div>
-
-    <main class="layout">
-      <div class="main-col">
-        <section class="card feature" aria-labelledby="feature-title">
-          @if (selectedAsset; as asset) {
-            <div class="feature-head">
-              <div class="feature-name">
-                @if (asset.image) { <img [src]="asset.image" alt="" class="coin" /> } @else { <span class="coin coin-fallback">{{ asset.symbol.slice(0, 1) }}</span> }
-                <div>
-                  <h2 id="feature-title">{{ asset.name }}</h2>
-                  <p class="caption">{{ asset.symbol }} · cap. {{ formatCompact(asset.market_cap) }}</p>
-                </div>
-              </div>
-              <div class="feature-price num">
-                <span class="feature-value">{{ formatPrice(asset.price) }}</span>
-                <span [class]="'chip ' + trendClass(asset.change_24h)">{{ formatPercent(asset.change_24h) }} 24 h</span>
-              </div>
-            </div>
-            @if (chartPath) {
-              <svg class="chart" viewBox="0 0 1000 240" preserveAspectRatio="none" role="img" [attr.aria-label]="'Evolución de ' + asset.name + ': ' + chartSource">
-                <line x1="0" x2="1000" y1="60" y2="60"></line>
-                <line x1="0" x2="1000" y1="120" y2="120"></line>
-                <line x1="0" x2="1000" y1="180" y2="180"></line>
-                <path [attr.d]="chartPath" [class.up]="chartUp" [class.down]="!chartUp" vector-effect="non-scaling-stroke"></path>
-              </svg>
-              <div class="chart-axis caption">
-                @for (label of chartAxis; track label) { <span>{{ label }}</span> }
-              </div>
+    <main class="page">
+      <header id="mercado" class="hero">
+        <div class="hero-text">
+          <p class="eyebrow num">{{ todayLabel }}@if (dashboard?.summary?.updated_at) { · actualizado {{ formatTime(dashboard?.summary?.updated_at) }} }</p>
+          <h1>
+            @if (headline; as h) {
+              {{ h.name }} {{ h.verb }} <span class="accent num">{{ h.day }}</span>{{ h.rest }}
             } @else {
-              <p class="empty muted">El gráfico aparece cuando se acumulan cotizaciones del activo.</p>
+              Mercado cripto y divisas
             }
-            <div class="feature-foot caption num">
-              <span>Rango 24 h {{ formatPrice(asset.low_24h) }} – {{ formatPrice(asset.high_24h) }}</span>
-              <span>7 días {{ formatPercent(asset.change_7d) }}</span>
-              <span>{{ chartSource }} · {{ marketSource }}</span>
-            </div>
-          } @else {
-            <h2 id="feature-title">Activo destacado</h2>
-            <p class="empty muted">Esperando la primera sincronización del mercado.</p>
-          }
-        </section>
+          </h1>
+        </div>
+        <div class="hero-pills">
+          <a class="pill" href="#convertir">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3-3"></path><path d="M20 16H7l3 3"></path></svg>
+            Convertir
+          </a>
+          <button class="pill" type="button" (click)="selectTab('favorites')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"></path></svg>
+            Mis favoritos
+          </button>
+          <a class="pill" href="#divisas">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10"></path><path d="M10 20V4"></path><path d="M16 20v-7"></path><path d="M22 20H2"></path></svg>
+            Divisas por dólar
+          </a>
+        </div>
+      </header>
 
-        <section id="cripto" class="assets" aria-labelledby="assets-title">
-          <div class="section-head">
-            <h2 id="assets-title">Mercado cripto</h2>
-            <label class="field-control search">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-              <span class="visually-hidden">Buscar activo</span>
-              <input #searchInput type="search" [value]="search" (input)="onSearch(searchInput.value)" placeholder="Buscá por nombre o símbolo" />
-            </label>
-          </div>
-          <div class="asset-list" role="list">
-            @for (asset of assets; track trackAsset($index, asset)) {
-              <button type="button" role="listitem" class="asset-row" [class.selected]="selectedAsset?.id === asset.id" (click)="selectAsset(asset)" [attr.aria-pressed]="selectedAsset?.id === asset.id">
-                <span class="asset-name">
-                  @if (asset.image) { <img [src]="asset.image" alt="" class="coin" loading="lazy" /> } @else { <span class="coin coin-fallback">{{ asset.symbol.slice(0, 1) }}</span> }
-                  <span>
-                    <span class="asset-title">{{ asset.name }}</span>
-                    <span class="caption">{{ asset.symbol }}@if (asset.market_cap) { · cap. {{ formatCompact(asset.market_cap) }} }</span>
-                  </span>
-                </span>
-                <svg class="spark" viewBox="0 0 120 32" preserveAspectRatio="none" aria-hidden="true">
-                  <path [attr.d]="sparkPath(asset)" [class.up]="sparkUp(asset)" [class.down]="!sparkUp(asset)" vector-effect="non-scaling-stroke"></path>
-                </svg>
-                <span class="asset-price num">
-                  {{ formatPrice(asset.price) }}
-                  <span class="caption nowrap">7&nbsp;d {{ formatPercent(asset.change_7d) }}</span>
-                </span>
-                <span class="asset-change"><span [class]="'chip ' + trendClass(asset.change_24h)">{{ formatPercent(asset.change_24h) }}</span></span>
-              </button>
-            } @empty {
-              <p class="empty muted">
-                @if (search) { No hay activos que coincidan con «{{ search }}». } @else { Todavía no hay cotizaciones. Se cargan en la próxima sincronización. }
-              </p>
-            }
-          </div>
-          <div class="pager">
-            <span class="caption num">{{ formatCount(assets.length) }} de {{ formatCount(totalAssets) }} activos · página {{ page }} de {{ lastPage }}</span>
-            <div class="pager-buttons">
-              <button class="icon-btn" type="button" (click)="changePage(-1)" [disabled]="page <= 1" aria-label="Página anterior">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>
-              </button>
-              <button class="icon-btn" type="button" (click)="changePage(1)" [disabled]="page >= lastPage" aria-label="Página siguiente">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
-              </button>
-            </div>
-          </div>
-        </section>
+      <div class="notices">
+        @if (dashboardError) {
+          <p class="notice notice-error" role="alert">{{ dashboardError }}</p>
+        }
+        @if (dashboard?.sync?.market_error) {
+          <div class="notice notice-error"><strong>No se pudo actualizar el mercado</strong>{{ dashboard?.sync?.market_error }}</div>
+        }
+        @if (dashboard?.sync?.fx_error) {
+          <div class="notice notice-warn"><strong>Los tipos de cambio no se actualizaron</strong>{{ dashboard?.sync?.fx_error }}</div>
+        }
       </div>
 
-      <aside class="side-col">
-        <section class="card" aria-labelledby="conv-title">
-          <h3 id="conv-title">Convertir</h3>
+      <section class="widgets" aria-label="Resumen del mercado">
+        <article class="card widget" aria-labelledby="w-status">
+          <h3 id="w-status">Estado del mercado</h3>
+          <div class="gauge-row">
+            <svg class="gauge" viewBox="0 0 120 70" role="img" [attr.aria-label]="fearGreed ? 'Miedo y codicia: ' + fearGreed.value + ' de 100, ' + fearGreed.label : 'Miedo y codicia sin datos'">
+              <path class="g1" d="M10.1 59.6 A50 50 0 0 1 18.2 34.5"></path>
+              <path class="g2" d="M21.0 30.7 A50 50 0 0 1 42.3 15.2"></path>
+              <path class="g3" d="M46.8 13.8 A50 50 0 0 1 73.2 13.8"></path>
+              <path class="g4" d="M77.7 15.2 A50 50 0 0 1 99.0 30.7"></path>
+              <path class="g5" d="M101.8 34.5 A50 50 0 0 1 109.9 59.6"></path>
+              @if (fearGreed) {
+                <circle class="needle" [attr.cx]="needle.x" [attr.cy]="needle.y" r="6"></circle>
+                <text x="60" y="60" text-anchor="middle">{{ fearGreed.value }}</text>
+              } @else {
+                <text x="60" y="60" text-anchor="middle">—</text>
+              }
+            </svg>
+            <div>
+              <p class="caption">Miedo y codicia</p>
+              <p class="widget-strong">{{ fearGreed?.label ?? 'Sin datos todavía' }}</p>
+              <p class="caption">alternative.me</p>
+            </div>
+          </div>
+          <p class="caption">Dominancia</p>
+          <div class="share-bar" aria-hidden="true">
+            <span class="share-btc" [style.width.%]="btcShare"></span>
+            <span class="share-eth" [style.width.%]="ethShare"></span>
+          </div>
+          <p class="caption num share-legend"><span><b>BTC</b> {{ formatShare(btcShare) }}</span><span><b>ETH</b> {{ formatShare(ethShare) }}</span><span>Resto {{ formatShare(restShare) }}</span></p>
+        </article>
+
+        <article class="card widget" aria-labelledby="w-movers">
+          <h3 id="w-movers">Se mueven hoy</h3>
+          <ul class="mini-list">
+            @for (asset of movers; track asset.id) {
+              <li>
+                <span class="mini-name"><ng-container *ngTemplateOutlet="coin; context: { $implicit: asset }"></ng-container><b>{{ asset.name }}</b><span class="caption">{{ asset.symbol }}</span></span>
+                <ng-container *ngTemplateOutlet="trend; context: { $implicit: asset.change_24h }"></ng-container>
+              </li>
+            } @empty {
+              <li class="muted">Esperando la primera sincronización.</li>
+            }
+          </ul>
+          <p class="caption">Variación en 24&nbsp;h dentro del top 100.</p>
+        </article>
+
+        <article id="divisas" class="card-ink widget" aria-labelledby="w-fx">
+          <h3 id="w-fx">Divisas por dólar</h3>
+          <ul class="mini-list">
+            @for (rate of fxRates.slice(0, 5); track trackFX($index, rate)) {
+              <li class="num"><span>{{ currencyName(rate.currency) }} <span class="caption">{{ rate.currency }}</span></span><b>{{ formatNumber(rate.rate) }}</b></li>
+            } @empty {
+              <li class="muted">Esperando la primera actualización de divisas.</li>
+            }
+          </ul>
+          <p class="caption">Frankfurter (BCE)@if (fxDate) { · {{ fxDate }} }. Guaraní: pendiente de fuente BCP.</p>
+        </article>
+
+        <article id="convertir" class="card widget" aria-labelledby="w-conv">
+          <h3 id="w-conv">Convertir</h3>
           <div class="converter">
             <label class="field">
               Tengo
@@ -197,26 +221,122 @@
               </span>
             </label>
           </div>
-          <p class="caption">Referencia de mercado. Bancos y casas de cambio aplican su propio margen.</p>
-        </section>
+        </article>
+      </section>
 
-        <section id="divisas" class="card" aria-labelledby="fx-title">
-          <h3 id="fx-title">Divisas por dólar</h3>
-          <div class="rate-list">
-            @for (rate of fxRates; track trackFX($index, rate)) {
-              <div class="rate-row num"><span>{{ currencyName(rate.currency) }} <span class="caption">{{ rate.currency }}</span></span><strong>{{ formatNumber(rate.rate) }}</strong></div>
-            } @empty {
-              <p class="empty muted">Esperando la primera actualización de divisas.</p>
+      <section class="market" aria-labelledby="market-title">
+        <div class="market-head">
+          <h2 id="market-title" class="visually-hidden">Mercado cripto</h2>
+          <div class="tabs" role="tablist" aria-label="Filtro del listado">
+            @for (item of tabs; track item.id) {
+              <button type="button" role="tab" class="tab" [class.is-active]="tab === item.id" [attr.aria-selected]="tab === item.id" (click)="selectTab(item.id)">
+                @if (item.id === 'favorites') {
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"></path></svg>
+                }
+                {{ item.label }}
+              </button>
             }
           </div>
-          @if (fxDate) { <p class="caption">Frankfurter (BCE) · {{ fxDate }}</p> }
-        </section>
+          <span class="caption num">{{ formatCount(totalAssets) }} activos</span>
+        </div>
 
-        <section class="card-ink" aria-labelledby="status-title">
+        <div class="table-wrap">
+          <table class="market-table">
+            <thead>
+              <tr>
+                <th class="col-star"><span class="visually-hidden">Favorito</span></th>
+                <th class="col-rank">#</th>
+                <th class="col-name">Nombre</th>
+                <th>Precio</th>
+                <th class="col-1h">1&nbsp;h</th>
+                <th class="col-24h">24&nbsp;h</th>
+                <th class="col-7d">7&nbsp;d</th>
+                <th class="col-cap">Cap. de mercado</th>
+                <th class="col-vol">Volumen 24&nbsp;h</th>
+                <th class="col-spark">Últimos 7 días</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (asset of assets; track trackAsset($index, asset)) {
+                <tr [class.is-open]="expandedId === asset.id">
+                  <td class="col-star">
+                    <button type="button" class="star-btn" [class.is-on]="isFavorite(asset)" [attr.aria-pressed]="isFavorite(asset)" [attr.aria-label]="(isFavorite(asset) ? 'Quitar ' : 'Agregar ') + asset.name + ' de favoritos'" (click)="toggleFavorite(asset, $event)">
+                      <svg viewBox="0 0 24 24" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"></path></svg>
+                    </button>
+                  </td>
+                  <td class="col-rank muted num">{{ asset.rank || '—' }}</td>
+                  <td class="col-name">
+                    <button type="button" class="name-btn" [attr.title]="asset.name" [attr.aria-expanded]="expandedId === asset.id" (click)="toggleExpand(asset)">
+                      <ng-container *ngTemplateOutlet="coin; context: { $implicit: asset }"></ng-container>
+                      <b>{{ asset.name }}</b><span class="muted">{{ asset.symbol }}</span>
+                    </button>
+                  </td>
+                  <td class="num price">
+                    {{ formatPrice(asset.price) }}
+                    <span class="price-change"><ng-container *ngTemplateOutlet="trend; context: { $implicit: asset.change_24h }"></ng-container></span>
+                  </td>
+                  <td class="col-1h"><ng-container *ngTemplateOutlet="trend; context: { $implicit: asset.change_1h }"></ng-container></td>
+                  <td class="col-24h"><ng-container *ngTemplateOutlet="trend; context: { $implicit: asset.change_24h }"></ng-container></td>
+                  <td class="col-7d"><ng-container *ngTemplateOutlet="trend; context: { $implicit: asset.change_7d }"></ng-container></td>
+                  <td class="col-cap num">{{ asset.market_cap ? formatCompact(asset.market_cap) : '—' }}</td>
+                  <td class="col-vol num">{{ formatCompact(asset.volume_24h) }}</td>
+                  <td class="col-spark">
+                    <svg class="spark" viewBox="0 0 120 36" preserveAspectRatio="none" aria-hidden="true">
+                      <path [attr.d]="sparkPath(asset)" [class.up]="sparkUp(asset)" [class.down]="!sparkUp(asset)" vector-effect="non-scaling-stroke"></path>
+                    </svg>
+                  </td>
+                </tr>
+                @if (expandedId === asset.id) {
+                  <tr class="detail-row">
+                    <td colspan="10">
+                      <div class="detail">
+                        <div class="detail-chart">
+                          @if (chartPath(asset)) {
+                            <svg class="chart" viewBox="0 0 1000 200" preserveAspectRatio="none" role="img" [attr.aria-label]="'Evolución de ' + asset.name + ': ' + chartSource()">
+                              <line x1="0" x2="1000" y1="50" y2="50"></line>
+                              <line x1="0" x2="1000" y1="100" y2="100"></line>
+                              <line x1="0" x2="1000" y1="150" y2="150"></line>
+                              <path [attr.d]="chartPath(asset)" [class.up]="chartUp(asset)" [class.down]="!chartUp(asset)" vector-effect="non-scaling-stroke"></path>
+                            </svg>
+                          } @else {
+                            <p class="empty muted">El gráfico aparece cuando se acumulan cotizaciones del activo.</p>
+                          }
+                          <p class="caption">{{ chartSource() }} · {{ marketSource }}</p>
+                        </div>
+                        <dl class="detail-stats num">
+                          <div><dt>Rango 24&nbsp;h</dt><dd>{{ formatPrice(asset.low_24h) }} – {{ formatPrice(asset.high_24h) }}</dd></div>
+                          <div><dt>Cap. de mercado</dt><dd>{{ asset.market_cap ? formatCompact(asset.market_cap) : 'Sin dato' }}</dd></div>
+                          <div><dt>Volumen 24&nbsp;h</dt><dd>{{ formatCompact(asset.volume_24h) }}</dd></div>
+                          <div><dt>7 días</dt><dd><ng-container *ngTemplateOutlet="trend; context: { $implicit: asset.change_7d }"></ng-container></dd></div>
+                        </dl>
+                      </div>
+                    </td>
+                  </tr>
+                }
+              } @empty {
+                <tr><td colspan="10" class="empty muted">{{ emptyMessage }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pager">
+          <span class="caption num">Página {{ page }} de {{ lastPage }} · {{ formatCount(assets.length) }} de {{ formatCount(totalAssets) }}</span>
+          <div class="pager-buttons">
+            <button class="icon-btn" type="button" (click)="changePage(-1)" [disabled]="page <= 1" aria-label="Página anterior">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg>
+            </button>
+            <button class="icon-btn" type="button" (click)="changePage(1)" [disabled]="page >= lastPage" aria-label="Página siguiente">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      @if (session?.is_admin) {
+        <section class="card-ink status" aria-labelledby="status-title">
           <h3 id="status-title">Estado del sistema</h3>
-          <p class="muted status-line num">
-            Cripto cada {{ dashboard?.sync?.refresh_seconds ?? 60 }} s desde {{ marketSource }} · divisas a diario
-          </p>
+          <p class="muted num">Cripto cada {{ dashboard?.sync?.refresh_seconds ?? 60 }}&nbsp;s desde {{ marketSource }} · divisas a diario · miedo y codicia cada hora</p>
           <ul class="event-list">
             @for (event of events.slice(0, 5); track trackEvent($index, event)) {
               <li>
@@ -229,20 +349,20 @@
             }
           </ul>
         </section>
-      </aside>
+      }
     </main>
 
-    <footer class="footer caption">Hadouken · Datos informativos, no asesoramiento financiero.</footer>
+    <footer class="footer caption">Hadouken · Datos informativos, no asesoramiento financiero. Fuentes: {{ marketSource }}, Frankfurter (BCE), alternative.me.</footer>
 
     <nav class="bottomnav" aria-label="Secciones">
-      <a href="#hoy">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12 12 4l9 8"></path><path d="M5 10v10h14V10"></path></svg>
-        Hoy
-      </a>
-      <a href="#cripto">
+      <a href="#mercado">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17 9 11l4 4 8-8"></path><path d="M15 7h6v6"></path></svg>
-        Cripto
+        Mercado
       </a>
+      <button type="button" (click)="selectTab('favorites')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"></path></svg>
+        Favoritos
+      </button>
       <a href="#divisas">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16"></path><path d="m3 8 4-4 4 4"></path><path d="M17 20V4"></path><path d="m21 16-4 4-4-4"></path></svg>
         Divisas

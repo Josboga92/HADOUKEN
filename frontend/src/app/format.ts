@@ -151,3 +151,34 @@ export function linePath(values: number[], width: number, height: number, paddin
     })
     .join(' ');
 }
+
+export type TrendDirection = 'up' | 'down' | 'flat';
+
+/** Dirección de una variación redondeada a 2 decimales (para el triángulo ▲ ▼). */
+export function trendDirection(value: number): TrendDirection {
+  const rounded = Number((Number.isFinite(value) ? value : 0).toFixed(2));
+  return rounded > 0 ? 'up' : rounded < 0 ? 'down' : 'flat';
+}
+
+/** Variación sin signo, para usar junto al triángulo: `2,18 %`. */
+export function formatAbsPercent(value: number, digits = 2): string {
+  if (!Number.isFinite(value)) {
+    return '—';
+  }
+  return `${decimal(Number(Math.abs(value).toFixed(digits)), digits, digits)}${NBSP}%`;
+}
+
+/** Porcentaje de participación sin signo y con un decimal: `52,8 %`. */
+export function formatShare(value: number): string {
+  return Number.isFinite(value) ? `${decimal(value, 1, 1)}${NBSP}%` : '—';
+}
+
+/**
+ * Punto sobre un semicírculo de radio `r` centrado en (cx, cy) para un valor de 0 a 100
+ * (0 = izquierda, 100 = derecha). Lo usa el medidor de miedo y codicia.
+ */
+export function gaugePoint(value: number, cx = 60, cy = 62, r = 50): { x: number; y: number } {
+  const clamped = Math.min(100, Math.max(0, Number.isFinite(value) ? value : 50));
+  const angle = Math.PI * (1 - clamped / 100);
+  return { x: Number((cx + r * Math.cos(angle)).toFixed(1)), y: Number((cy - r * Math.sin(angle)).toFixed(1)) };
+}

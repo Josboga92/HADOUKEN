@@ -1,7 +1,10 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import {
+  AssetSort,
   Dashboard,
+  FavoriteList,
+  PublicConfig,
   EventList,
   History,
   PaginatedAssets,
@@ -27,6 +30,23 @@ export class MarketService {
     });
   }
 
+  config() {
+    return this.http.get<PublicConfig>(`${this.base}/config`);
+  }
+
+  register(email: string, password: string) {
+    return this.http.post<Session>(`${this.base}/register`, { email, password }, withCredentials);
+  }
+
+  favorites() {
+    return this.http.get<FavoriteList>(`${this.base}/favorites`, withCredentials);
+  }
+
+  setFavorite(assetId: string, on: boolean) {
+    const url = `${this.base}/favorites/${encodeURIComponent(assetId)}`;
+    return on ? this.http.put<void>(url, {}, withCredentials) : this.http.delete<void>(url, withCredentials);
+  }
+
   logout() {
     return this.http.post<void>(`${this.base}/logout`, {}, withCredentials);
   }
@@ -35,11 +55,17 @@ export class MarketService {
     return this.http.get<Dashboard>(`${this.base}/dashboard`, withCredentials);
   }
 
-  assets(page: number, pageSize: number, search: string) {
-    const params = new HttpParams()
+  assets(page: number, pageSize: number, search: string, sort: AssetSort = '', onlyFavorites = false) {
+    let params = new HttpParams()
       .set('page', page)
       .set('page_size', pageSize)
       .set('search', search);
+    if (sort) {
+      params = params.set('sort', sort);
+    }
+    if (onlyFavorites) {
+      params = params.set('favorites', '1');
+    }
     return this.http.get<PaginatedAssets>(`${this.base}/assets`, {
       params,
       ...withCredentials,

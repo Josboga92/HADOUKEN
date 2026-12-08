@@ -5,14 +5,14 @@ Go en el backend y SQLite para eventos y series locales.
 
 ## Diseño
 
-La interfaz sigue la guía [`DESIGN.md`](DESIGN.md) (dirección «Claro editorial»): tokens, tipografía,
+La interfaz sigue la guía [`DESIGN.md`](DESIGN.md) (dirección «Claro mercado», evolución de «Claro editorial»): tokens, tipografía,
 componentes base, formato de números y checklist para cada PR de UI. Es obligatoria para todo cambio visual.
 
 ## Stack
 
 - **Backend:** Go 1.24+, servidor HTTP REST, autenticación por cookie (bcrypt), almacenamiento SQLite
 - **Frontend:** Angular 22 (zoneless), SCSS con tokens de diseño, fuentes Inter y Space Grotesk servidas localmente, gráficos SVG
-- **APIs de mercado:** CoinGecko (cripto, primario), Binance (cripto, respaldo automático), Frankfurter (tipos de cambio FX)
+- **APIs de mercado:** CoinGecko (cripto, primario), Binance (cripto, respaldo automático), Frankfurter (tipos de cambio FX), alternative.me (miedo y codicia)
 
 ## Alcance y límites
 
@@ -22,6 +22,14 @@ componentes base, formato de números y checklist para cada PR de UI. Es obligat
 - La sincronización cripto está configurada cada 60 segundos.
 - Los pares FX se consultan con frecuencia diaria a través de Frankfurter (`https://api.frankfurter.dev/v1`).
 - Los gráficos muestran el historial local acumulado y la tendencia del proveedor.
+- El índice de miedo y codicia se consulta cada hora en alternative.me (gratuito, con atribución visible).
+  La dominancia de BTC y ETH se calcula con las capitalizaciones guardadas.
+- **Cuentas propias y favoritos:** con `ALLOW_SIGNUP=true` cualquiera puede crear una cuenta con correo y
+  contraseña (bcrypt, 10 a 72 caracteres) y marcar favoritos. La cuenta del `.env` (`APP_USER`) sigue
+  funcionando y es la única que ve el registro de eventos. Todavía no hay verificación de correo ni
+  recuperación de contraseña (requieren un proveedor de correo).
+- En Render (plan free) la base SQLite se borra en cada deploy: por eso `render.yaml` deja
+  `ALLOW_SIGNUP=false` hasta contar con disco persistente o una base gestionada.
 - Los datos son informativos: no son asesoramiento financiero.
 
 ## Requisitos

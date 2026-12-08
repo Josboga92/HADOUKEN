@@ -1,18 +1,20 @@
-# Guía de diseño · Hadouken «Claro editorial»
+# Guía de diseño · Hadouken «Claro mercado»
 
 Esta guía es el estándar visual y de contenido del proyecto. Toda pantalla, componente o cambio de UI
 la sigue. Si algo no está cubierto acá, se decide con el mismo criterio y **se agrega a esta guía en el
 mismo PR**.
 
-Referencia visual aprobada: dirección **C · Claro editorial** del canvas de propuestas
-(<https://claude.ai/artifact/D8QpQsqdqKUXRuia6zWhsh>).
+Referencia visual aprobada: **Fase diseño · Mercado claro** del canvas de propuestas
+(<https://claude.ai/artifact/D8QpQsqdqKUXRuia6zWhsh>). Es la evolución de la dirección «Claro editorial»:
+conserva la identidad (marca, Space Grotesk, titular con datos, acento cobalto, fondo crema) y suma la
+estructura de los sitios de mercado (barra global, navegación blanca, widgets, pestañas y tabla densa).
 
 ---
 
 ## 1. Principios
 
-1. **Claro antes que denso.** Fondo cálido y aireado, una idea por bloque, mucho espacio entre secciones.
-   Si una pantalla se siente llena, se quita algo antes de achicarlo.
+1. **Denso pero ordenado.** La tabla de mercado puede ser densa (muchas columnas, filas de 64 px); todo lo
+   demás respira. Barra global y navegación en blanco sobre fondo crema, una idea por widget.
 2. **El dato cuenta la historia.** El titular de la pantalla es una frase construida con datos reales
    («Bitcoin sube 7,87 % hoy, pero sigue 22,6 % abajo en la semana»), no un rótulo genérico.
 3. **Un solo acento.** El azul cobalto marca la acción principal y el dato que importa. Nada más compite
@@ -43,13 +45,18 @@ Si hace falta un valor nuevo, se agrega como token y se documenta acá.
 | `--color-accent` | `#2F5BFF` | Acción principal, enlaces, dato destacado, foco |
 | `--color-accent-soft` | `#E8EDFF` | Fondo de selección del acento |
 | `--color-up` / `--color-up-soft` | `#0B6B4C` / `#E3F4EC` | Variación positiva (texto / fondo de chip) |
-| `--color-down` / `--color-down-soft` | `#B3400D` / `#FBE9E1` | Variación negativa y errores |
+| `--color-down` / `--color-down-soft` | `#C2203A` / `#FCE8EA` | Variación negativa y errores (≥ 5:1 sobre `bg` y `surface`) |
+| `--color-up-vivid` / `--color-down-vivid` | `#16C784` / `#EA3943` | **Solo marcas gráficas** (sparklines, gráfico). Nunca texto: no llegan a 4,5:1 |
+| `--color-accent-muted` | `#9DB0FF` | Segundo tramo de barras de participación (ETH en dominancia) |
+| `--color-star` | `#F5B800` | Estrella de favorito marcada |
+| `--gauge-1` … `--gauge-5` | `#EA3943` → `#16C784` | Tramos del medidor de miedo y codicia |
 | `--color-warn` / `--color-warn-soft` | `#7A5200` / `#FBF1DC` | Avisos no bloqueantes |
 
 Reglas:
 
-- Subas y bajas **nunca se distinguen solo por color**: siempre llevan signo (`+` / `−`) y, en chips, el fondo
-  suave. Verde y naranja óxido además difieren en luminosidad.
+- Subas y bajas **nunca se distinguen solo por color**: en tablas y listas llevan triángulo (`.trend`: ▲ / ▼
+  más un texto oculto «sube» / «baja» para lectores de pantalla); en chips, signo (`+` / `−`) y fondo suave.
+- La barra global y la navegación van sobre `surface` (blanco); el resto de la página sobre `bg` (crema).
 - El acento no se usa para variaciones de precio (eso es `up`/`down`).
 - Todo texto cumple 4,5:1 de contraste; los rótulos chicos grises usan `--color-ink-muted`, nunca más claro.
 
@@ -58,6 +65,7 @@ Reglas:
 | Rol | Familia | Tamaño / peso | Token |
 | --- | --- | --- | --- |
 | Titular de pantalla (`h1`) | Space Grotesk | `clamp(36px, 5.2vw, 64px)` / 600, interlineado 1,04, tracking −0,035em | `--text-display` |
+| Titular compacto del inicio | Space Grotesk | `clamp(28px, 3.4vw, 40px)` / 600, interlineado 1,1 | `--text-headline` |
 | Título de sección (`h2`) | Space Grotesk | 26 px / 600, tracking −0,02em | `--text-h2` |
 | Título de tarjeta (`h3`) | Space Grotesk | 20 px / 600 | `--text-h3` |
 | Marca «hadouken.» | Space Grotesk | 22 px / 700, punto en `accent` | `--text-wordmark` |
@@ -76,9 +84,10 @@ Reglas:
 
 - Escala de espacio (múltiplos de 4): `--space-1` 4 px · `--space-2` 8 · `--space-3` 12 · `--space-4` 16 ·
   `--space-5` 20 · `--space-6` 24 · `--space-8` 32 · `--space-10` 40 · `--space-14` 56 · `--space-18` 72.
-- Ancho máximo de contenido: `--content-max` 1120 px, con 32 px de margen lateral (20 px en celular).
-- Radios: `--radius-sm` 10 px (iconos de activo) · `--radius-md` 14 px (campos) · `--radius-lg` 20 px
-  (tarjetas) · `--radius-pill` 999 px (botones y chips).
+- Ancho máximo de contenido: `--content-max` 1280 px, con 32 px de margen lateral (20 px en celular).
+- Radios: `--radius-sm` 10 px (pestañas, buscador) · `--radius-md` 14 px (campos) · `--radius-lg` 16 px
+  (tarjetas y tabla) · `--radius-pill` 999 px (botones, píldoras y chips).
+- Alturas: `--tab-h` 36 px (pestañas y píldoras) · `--row-h` 64 px (filas de la tabla de mercado).
 - Sin sombras: la profundidad se marca con borde `--color-border` o con la tarjeta oscura.
 - Transiciones de 150 ms (`--ease`), solo en color, fondo y borde. Respetar `prefers-reduced-motion`.
 
@@ -100,6 +109,10 @@ nuevo no redefine botones, campos ni tarjetas.
 | `.notice` (+ `-warn` / `-error`) | Aviso | Bloque con fondo suave, sin iconos de alarma. |
 | `.eyebrow` | Línea de contexto | 14 px `ink-muted` sobre un titular (fecha, actualización). |
 | `.num` | Cifras | Tabulares. |
+| `.tabs` + `.tab` (`.is-active`) | Pestañas | Filtros de la tabla (Top, Favoritos, Subas…). `role="tab"` y `aria-selected`. |
+| `.pill` | Atajo | Píldora blanca con icono en `accent`; lleva a una sección o acción. |
+| `.trend` (+ `-up` / `-down` / `-flat`) | Variación con triángulo | Usar el `ng-template #trend` de `app.html`: incluye el texto oculto. |
+| `.star-btn` (`.is-on`) | Favorito | Botón de 44 px con `aria-pressed` y `aria-label` «Agregar/Quitar … de favoritos». |
 
 ### Iconos
 
@@ -115,13 +128,17 @@ nuevo no redefine botones, campos ni tarjetas.
 
 ## 4. Patrones de pantalla
 
-- **Estructura:** navegación superior (marca + secciones + usuario) → encabezado editorial (`eyebrow`, `h1`
-  con dato, fila de cifras) separado por un divisor → contenido en dos columnas: principal
-  (`flex: 999 1 560px`) y lateral (`flex: 1 1 320px`). En celular la lateral pasa abajo y aparece la
-  navegación inferior fija.
-- **Listas de activos:** filas de grilla (`2fr 1.4fr 1fr 1fr` en escritorio), con icono, nombre, símbolo y
-  capitalización, sparkline, precio y chip de 24 h. Toda la fila es un `<button>`; la seleccionada se marca
-  con fondo `accent-soft`.
+- **Inicio «Mercado»:** barra global blanca (criptos, capitalización, volumen, dominancia, miedo y codicia,
+  fuente y hora) → navegación blanca (marca, secciones, buscador con atajo `/`, actualizar, cuenta) →
+  titular compacto con dato y píldoras de atajo → cuatro widgets (estado del mercado, se mueven hoy,
+  divisas en `card-ink`, conversor) → pestañas + tabla densa → estado del sistema (solo administración).
+  Con menos de 1100 px los widgets pasan a dos columnas; en celular a una, y aparece la navegación
+  inferior fija.
+- **Tabla de mercado:** estrella, #, nombre (icono + nombre + símbolo, botón que despliega el detalle),
+  precio, 1 h, 24 h, 7 d (`.trend`), capitalización, volumen y sparkline de 7 días. El detalle se abre como
+  fila extra con gráfico y rango de 24 h. En celular quedan estrella, nombre y precio con la variación de
+  24 h debajo; nada desborda los 375 px (los textos ocultos viven dentro de un contenedor `position: relative`).
+- **Subas y bajas** se calculan dentro del top 100 por capitalización, para no mostrar activos sin liquidez.
 - **Estados:** vacío = frase que explica qué falta y qué va a pasar; carga = el mismo layout con
   «Actualizando…»; error = `.notice-error` con el motivo en lenguaje llano.
 
@@ -134,7 +151,7 @@ nuevo no redefine botones, campos ni tarjetas.
 - Montos grandes: `M` = millones, `mil M` = miles de millones, `billones` = 10¹². Nunca `B` (en español
   «billón» es 10¹² y genera confusión).
 - Fechas: «Domingo 6 de diciembre» y horas de 24 h (`23:23`).
-- Siempre se nombra la fuente del dato (CoinGecko, Binance, Frankfurter/BCE, BCP).
+- Siempre se nombra la fuente del dato (CoinGecko, Binance, Frankfurter/BCE, alternative.me, BCP).
 - Pie fijo: «Datos informativos, no asesoramiento financiero».
 
 ## 6. Accesibilidad
@@ -149,7 +166,7 @@ nuevo no redefine botones, campos ni tarjetas.
 - [ ] Solo usa tokens (`var(--…)`): ningún color, radio, sombra o tamaño de letra literal.
 - [ ] Reutiliza las clases base (`.btn`, `.card`, `.field`, `.chip-*`, `.notice`) en vez de crear variantes.
 - [ ] Funciona a 375 px y a 1440 px; nada se corta ni desborda.
-- [ ] Números con `.num` y formato `es-PY`; variaciones con signo y chip.
+- [ ] Números con `.num` y formato `es-PY`; variaciones con triángulo (`.trend`) o con signo y chip.
 - [ ] Ningún emoji, degradado ni sombra; iconos SVG de trazo.
 - [ ] Muestra la fuente de los datos y estados vacíos/errores redactados.
 - [ ] Contraste ≥ 4,5:1 y foco visible en todo control.

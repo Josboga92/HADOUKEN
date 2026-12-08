@@ -1,6 +1,21 @@
 export interface Session {
   username: string;
+  is_admin: boolean;
 }
+
+export interface PublicConfig {
+  signup_enabled: boolean;
+}
+
+export interface FearGreed {
+  value: number;
+  classification: string;
+  label: string;
+  source: string;
+  updated_at: string;
+}
+
+export type AssetSort = '' | 'gainers' | 'losers' | 'volume';
 
 export interface Asset {
   id: string;
@@ -39,6 +54,7 @@ export interface SyncStatus {
   market_source?: string;
   fx_last_success?: string;
   fx_error?: string;
+  fear_greed?: FearGreed;
   refresh_seconds: number;
 }
 
@@ -47,6 +63,8 @@ export interface Dashboard {
     assets: number;
     market_cap: number;
     volume_24h: number;
+    btc_dominance: number;
+    eth_dominance: number;
     updated_at: string;
   };
   fx: FXRate[];
@@ -80,4 +98,8 @@ export interface EventList {
 export interface History {
   items: HistoryPoint[];
   hours: number;
+}
+
+export interface FavoriteList {
+  items: string[];
 }

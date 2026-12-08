@@ -37,7 +37,7 @@ func TestMergeFallbackAssetsUpdatesExistingSymbol(t *testing.T) {
 		t.Fatalf("MergeFallbackAssets() error = %v", err)
 	}
 
-	assets, total, err := store.Assets(ctx, "", 1, 50)
+	assets, total, err := store.Assets(ctx, AssetQuery{Page: 1, PageSize: 50})
 	if err != nil {
 		t.Fatalf("Assets() error = %v", err)
 	}
@@ -82,7 +82,7 @@ func TestRemoveFallbackDuplicates(t *testing.T) {
 	if removed != 1 {
 		t.Fatalf("removed = %d, want 1", removed)
 	}
-	_, total, err := store.Assets(ctx, "", 1, 50)
+	_, total, err := store.Assets(ctx, AssetQuery{Page: 1, PageSize: 50})
 	if err != nil {
 		t.Fatalf("Assets() error = %v", err)
 	}

@@ -29,7 +29,7 @@ func main() {
 	}
 	defer store.Close()
 
-	auth, err := security.New(cfg.User, cfg.Password, cfg.CookieSecure)
+	auth, err := security.New(cfg.User, cfg.Password, cfg.CookieSecure, store)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              cfg.BindAddress,
-		Handler:           httpapi.New(store, auth, syncer),
+		Handler:           httpapi.New(store, auth, syncer, cfg.AllowSignup),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
